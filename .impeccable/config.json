@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "docs/superpowers/specs/assets/2026-12-31-desktop-direction.html"
+        ],
+        "createdAt": "2026-12-31T11:52:41.718Z",
+        "reason": "Claude: archived reference sketch of the desktop direction agreed on 2026-12-31; window-holding-cards is the metaphor itself, and the real interface is reviewed when built"
+      }
+    ]
+  }
+}
