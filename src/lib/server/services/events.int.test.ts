@@ -276,6 +276,44 @@ describe('events', () => {
 		}
 	});
 
+	it.each(['actualStart', 'actualEnd'] as const)(
+		'corrects a confirmed one-day event through %s, moving both dates',
+		async (field) => {
+			const { id } = await createEvent(t.ctx(), oneDay);
+			await confirmEvent(t.ctx(), id, { edge: 'both', date: '2027-04-12' });
+			// Earlier, then later.
+			for (const date of ['2027-04-08', '2027-04-15']) {
+				const done = await updateEvent(t.ctx(), id, { [field]: date });
+				expect([done.actualStart, done.actualEnd]).toEqual([date, date]);
+			}
+		}
+	);
+
+	it('refuses a patch that gives a one-day event two different answers', async () => {
+		const { id } = await createEvent(t.ctx(), oneDay);
+		const confirmed = await confirmEvent(t.ctx(), id, { edge: 'both', date: '2027-04-12' });
+		for (const patch of [
+			{ actualStart: '2027-04-11', actualEnd: '2027-04-13' },
+			{ actualStart: null, actualEnd: '2027-04-12' },
+			{ actualStart: '2027-04-12', actualEnd: null }
+		]) {
+			await expect(updateEvent(t.ctx(), id, patch)).rejects.toMatchObject({
+				code: 'invalid',
+				message: 'A one-day event has one actual date. Give the same for both, or clear both.'
+			});
+		}
+		expect(await getEvent(t.ctx(), id)).toEqual(confirmed);
+	});
+
+	it('will not become one day while confirmed over several', async () => {
+		const { id } = await createEvent(t.ctx(), camellia);
+		await updateEvent(t.ctx(), id, { actualStart: '2027-02-01', actualEnd: '2027-02-09' });
+		const day = { expectedStart: '2027-04-10', expectedEnd: '2027-04-10' };
+		await expect(updateEvent(t.ctx(), id, day)).rejects.toMatchObject({ code: 'invalid' });
+		const done = await updateEvent(t.ctx(), id, { ...day, actualStart: '2027-02-03' });
+		expect([done.actualStart, done.actualEnd]).toEqual(['2027-02-03', '2027-02-03']);
+	});
+
 	it('confirms the other edge when a half-confirmed event becomes one day', async () => {
 		const { id } = await createEvent(t.ctx(), camellia);
 		await confirmEvent(t.ctx(), id, { edge: 'start', date: '2027-02-01' });

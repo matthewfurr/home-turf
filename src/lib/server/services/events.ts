@@ -106,17 +106,21 @@ function isOneDay(dates: Dates): boolean {
 }
 
 /**
- * A one-day event is confirmed whole or not at all. Clearing one of its actual dates clears both,
- * and one that is set on its own is copied to the other.
+ * The one-day rule: a one-day event is confirmed whole, with one actual date held as both, or not at
+ * all. What the patch says about either date goes for both. When it says nothing, a date held on one
+ * side covers the other.
  */
 function keepWhole(next: Dates, patch: Partial<Dates>): void {
 	if (!isOneDay(next)) return;
-	if (patch.actualStart === null || patch.actualEnd === null) {
-		next.actualStart = next.actualEnd = null;
-	} else {
-		next.actualStart ??= next.actualEnd;
-		next.actualEnd ??= next.actualStart;
+	const given = [patch.actualStart, patch.actualEnd].filter((date) => date !== undefined);
+	const dates = given.length
+		? given
+		: [next.actualStart, next.actualEnd].filter((date) => date !== null);
+	if (new Set(dates).size > 1) {
+		const message = 'A one-day event has one actual date. Give the same for both, or clear both.';
+		throw invalid('actualEnd', message);
 	}
+	next.actualStart = next.actualEnd = dates[0] ?? null;
 }
 
 /** Moves what hangs off an event when its dates change. Nothing does yet: tasks will (Task 10). */
@@ -190,8 +194,7 @@ export async function confirmEvent(
 	id: string,
 	input: { edge: 'start' | 'end' | 'both'; date?: PlainDate }
 ): Promise<YardEvent> {
-	const { edge: asked, date = await yardToday(ctx) } = checkInput(confirmation, input);
-	const edge = isOneDay(await getEvent(ctx, id)) ? 'both' : asked;
+	const { edge, date = await yardToday(ctx) } = checkInput(confirmation, input);
 	return updateEvent(ctx, id, {
 		actualStart: edge === 'end' ? undefined : date,
 		actualEnd: edge === 'start' ? undefined : date
