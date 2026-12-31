@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { user } from '../db/schema';
 import { createOwner } from '../services/accounts';
 import { setupTestDb } from '../testing/db';
+import { CLIENT_ADDRESS_HEADER } from './client-address';
 import { createAuth, type Auth } from './core';
 import { isSignupAllowed, withSignupAllowed } from './signup-gate';
 
@@ -20,11 +21,17 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+let clients = 0;
+
+/** Posts as a new client each time, so these tests do not meet the rate limit. */
 function post(auth: Auth, path: string, body: unknown) {
 	return auth.handler(
 		new Request(`${process.env.ORIGIN}/api/auth${path}`, {
 			method: 'POST',
-			headers: { 'content-type': 'application/json' },
+			headers: {
+				'content-type': 'application/json',
+				[CLIENT_ADDRESS_HEADER]: `192.0.2.${++clients}`
+			},
 			body: JSON.stringify(body)
 		})
 	);

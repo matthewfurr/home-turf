@@ -3,6 +3,7 @@ import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { building } from '$app/env';
 import { getAuth } from '#lib/server/auth/auth.ts';
+import { setClientAddress } from '#lib/server/auth/client-address.ts';
 import type { Actor } from '#lib/server/context.ts';
 import { db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
@@ -18,6 +19,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.actor = null;
 	// A health check has to answer even when the session cannot be read.
 	if (building || event.route.id === '/healthz') return resolve(event);
+
+	setClientAddress(event.request.headers, () => event.getClientAddress());
 
 	return svelteKitHandler({
 		auth: getAuth(db),

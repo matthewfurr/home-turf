@@ -2,6 +2,7 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import type { Db } from '../db/index';
+import { CLIENT_ADDRESS_HEADER } from './client-address';
 import { hideQueryValues } from './query-errors';
 import { isSignupAllowed } from './signup-gate';
 
@@ -42,6 +43,9 @@ export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
 				}
 			}
 		},
+		// Better Auth would otherwise limit only when NODE_ENV is 'production'.
+		rateLimit: { enabled: true },
+		advanced: { ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] } },
 		hooks: {
 			// Email sign-up is the only enabled endpoint that can create a user.
 			before: createAuthMiddleware((ctx) => {

@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { databaseUrl } from './e2e/database';
+import { ownerSession } from './e2e/helpers';
 
 const origin = 'http://localhost:4173';
 
@@ -9,7 +10,7 @@ export default defineConfig({
 	use: { baseURL: origin },
 	projects: [
 		{
-			// Creates the owner that every other spec signs in as, so it runs first.
+			// Creates the owner and saves the session every other spec uses, so it runs first.
 			name: 'setup',
 			testMatch: 'setup.spec.ts',
 			// A project's server starts after the global setup. A top-level one would start before it,
@@ -20,6 +21,12 @@ export default defineConfig({
 				env: { DATABASE_URL: databaseUrl, ORIGIN: origin }
 			}
 		},
-		{ name: 'app', testIgnore: 'setup.spec.ts', dependencies: ['setup'] }
+		{
+			// Starts signed in as the owner. A spec that signs out needs a session of its own (`signIn`).
+			name: 'app',
+			testIgnore: 'setup.spec.ts',
+			dependencies: ['setup'],
+			use: { storageState: ownerSession }
+		}
 	]
 });

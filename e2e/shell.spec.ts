@@ -1,8 +1,5 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { signIn } from './helpers';
-
-test.beforeEach(({ page }) => signIn(page));
 
 test('desktop shows launcher beside the window', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
