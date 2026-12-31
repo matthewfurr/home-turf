@@ -1,0 +1,28 @@
+# Dependencies and build output
+node_modules
+.svelte-kit
+build
+.output
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Env
+.env
+.env.*
+!.env.example
+
+# devenv and direnv
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+.direnv
+.pre-commit-config.yaml
+
+# Tests and scratch
+test-results
+tmp/
+.superpowers/
+
+# OS
+.DS_Store
+Thumbs.db
