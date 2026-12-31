@@ -54,7 +54,7 @@ function toAnchor(row: Row): Anchor | null {
 	};
 }
 
-function toTask(row: Row): Task {
+export function toTask(row: Row): Task {
 	const { id, title, notes, areaId, dueStart, dueEnd } = row;
 	const { status, origin, sourceUrl, pinned, completedOn } = row;
 	return {

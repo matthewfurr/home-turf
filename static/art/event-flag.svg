@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<!-- sticker edge -->
+	<g fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+		<path d="M20 6v46M20 8q9-4 18 0t18-1v23q-9 5-18 1t-18 0z" />
+		<path d="M6 54q14-9 26-6 14-3 26 6 0 5-6 5H12q-6 0-6-5z" />
+		<path d="M10 52l-2-8 7 5 3-9 5 9 6-6 1 9z" />
+	</g>
+	<!-- pole -->
+	<path d="M20 6v46" fill="none" stroke="#2b2118" stroke-width="6.4" stroke-linecap="round" />
+	<path d="M20 6v46" fill="none" stroke="#c3ccd0" stroke-width="2.2" stroke-linecap="round" />
+	<!-- a lawn marking flag -->
+	<path d="M20 8q9-4 18 0t18-1v23q-9 5-18 1t-18 0z" fill="#f28c38" />
+	<path d="M38 8q9 4 18-1v23q-9 5-18 1z" fill="#dd7124" />
+	<path d="M20 26q9-4 18 0t18-1v5q-9 5-18 1t-18 0z" fill="#b84f1f" opacity=".55" />
+	<path d="M24 11.5q5-1.7 10 .2" fill="none" stroke="#ffd3a6" stroke-width="2" stroke-linecap="round" />
+	<path d="M38 12.5l1.7 3.6 4 .5-2.9 2.7.8 3.9-3.6-1.9-3.5 1.9.7-3.9-2.9-2.7 4-.5z" fill="#fff3c4" stroke="#2b2118" stroke-width="1.5" stroke-linejoin="round" />
+	<path d="M20 8q9-4 18 0t18-1v23q-9 5-18 1t-18 0z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<!-- grass at the foot -->
+	<path d="M6 55q0-4 4-6l-2.5-6 7 4 3-7 5 7 6-5 .5 6h8l4-5 2 5 6-3-1 6q8 1 8 4 0 4-6 4H12q-6 0-6-4z" fill="#58a84a" />
+	<path d="M8 57.5q24 1.5 49-1-1 2.5-5 2.5H12q-3 0-4-1.5z" fill="#357a33" />
+	<path d="M17.5 44.5l2 4M11.5 47.5l2 2.5M41 47l.8 2.5M27.5 46l-1.5 3" fill="none" stroke="#c9efb4" stroke-width="1.6" stroke-linecap="round" />
+	<path d="M6 55q0-4 4-6l-2.5-6 7 4 3-7 5 7 6-5 .5 6h8l4-5 2 5 6-3-1 6q8 1 8 4 0 4-6 4H12q-6 0-6-4z" fill="none" stroke="#2b2118" stroke-width="2.4" stroke-linejoin="round" />
+</svg>

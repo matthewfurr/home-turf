@@ -1,0 +1,33 @@
+import { expect, test } from 'vitest';
+import { dueText } from './due-text';
+
+// 2027-03-01 is a Monday.
+const today = '2027-03-01';
+
+test.each([
+	// After the window
+	['2027-02-20', '2027-02-28', 'overdue by 1 day'],
+	['2027-02-20', '2027-02-26', 'overdue by 3 days'],
+	['2026-12-31', '2026-12-31', 'overdue by 60 days'],
+	// Inside it
+	['2027-03-01', '2027-03-01', 'today'],
+	['2027-02-20', '2027-03-01', 'today'],
+	['2027-03-01', '2027-03-02', 'until tomorrow'],
+	['2027-02-20', '2027-03-03', 'until Wednesday'],
+	['2027-03-01', '2027-03-07', 'until Sunday'],
+	['2027-03-01', '2027-03-08', 'until Mar 8'],
+	['2027-03-01', '2028-01-05', 'until Jan 5, 2028'],
+	// Before it
+	['2027-03-02', '2027-03-20', 'tomorrow'],
+	['2027-03-03', '2027-03-03', 'Wednesday'],
+	['2027-03-07', '2027-03-07', 'Sunday'],
+	['2027-03-08', '2027-03-08', 'Mar 8'],
+	['2027-03-14', '2027-03-20', 'Mar 14'],
+	['2028-03-14', '2028-03-14', 'Mar 14, 2028']
+])('due %s to %s reads "%s"', (dueStart, dueEnd, text) => {
+	expect(dueText({ dueStart, dueEnd }, today)).toBe(text);
+});
+
+test('a weekday is still a weekday across a new year', () => {
+	expect(dueText({ dueStart: '2027-01-02', dueEnd: '2027-01-02' }, '2026-12-31')).toBe('Saturday');
+});

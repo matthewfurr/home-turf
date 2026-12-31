@@ -21,11 +21,16 @@ function days(min: number, max: number, message: string) {
 	return z.number(message).int(message).min(min, message).max(max, message);
 }
 
+const offsetMessage = 'Use a whole number of days from -730 to 730.';
+const offsetDays = days(-730, 730, offsetMessage);
+const windowMessage = 'Use a whole number of days from 1 to 366.';
+const windowDays = days(1, 366, windowMessage);
+
 const anchor = z.object({
 	eventId: z.string('Choose an event.'),
 	edge: z.enum(['start', 'end'], 'Choose the start or the end of the event.'),
-	offsetDays: days(-730, 730, 'Use a whole number of days from -730 to 730.'),
-	windowDays: days(1, 366, 'Use a whole number of days from 1 to 366.').default(7)
+	offsetDays,
+	windowDays: windowDays.default(7)
 });
 
 function endsBeforeStart(w: { dueStart?: string; dueEnd?: string }): boolean {
@@ -62,6 +67,44 @@ export const taskPatch = z.object({ title, notes, areaId }).partial();
 export const taskWindow = z
 	.object({ dueStart: plainDate, dueEnd: plainDate })
 	.refine((w) => !endsBeforeStart(w), { path: ['dueEnd'], message: orderMessage });
+
+/** A number as a form sends it. Left empty, it is missing, not zero. */
+function typedNumber(message: string, number: z.ZodType<number, number>) {
+	return z.string(message).trim().min(1, message).transform(Number).pipe(number);
+}
+
+/** The part of the task form that ties a task to an event. */
+export const anchorForm = z.object({
+	eventId: z.string('Choose an event.').min(1, 'Choose an event.'),
+	edge: anchor.shape.edge,
+	offsetDays: typedNumber(offsetMessage, offsetDays),
+	windowDays: typedNumber(windowMessage, windowDays)
+});
+
+const described = { title, notes, areaId };
+
+/** What the add-task form sends, made into what `createTask` takes. */
+export const taskForm = z
+	.discriminatedUnion(
+		'when',
+		[
+			z.object({ when: z.literal('dates'), ...described, ...taskWindow.shape }),
+			z.object({ when: z.literal('event'), ...described, ...anchorForm.shape })
+		],
+		'Choose when it is due.'
+	)
+	.refine((form) => form.when === 'event' || !endsBeforeStart(form), {
+		path: ['dueEnd'],
+		message: orderMessage
+	})
+	.transform((form) => {
+		const { title, notes, areaId } = form;
+		if (form.when === 'dates') {
+			return { title, notes, areaId, dueStart: form.dueStart, dueEnd: form.dueEnd };
+		}
+		const { eventId, edge, offsetDays, windowDays } = form;
+		return { title, notes, areaId, anchor: { eventId, edge, offsetDays, windowDays } };
+	});
 
 export const completion = z.object({
 	on: plainDate.optional(),

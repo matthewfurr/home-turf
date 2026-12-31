@@ -34,3 +34,26 @@ export function monthDayInYear(monthDay: string, year: number): PlainDate {
 	const isLeapYear = new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1;
 	return monthDay === '02-29' && !isLeapYear ? `${year}-02-28` : date;
 }
+
+const shortDate = new Intl.DateTimeFormat('en-US', {
+	month: 'short',
+	day: 'numeric',
+	timeZone: 'UTC'
+});
+const shortDateWithYear = new Intl.DateTimeFormat('en-US', {
+	dateStyle: 'medium',
+	timeZone: 'UTC'
+});
+
+/** 'Mar 14', or 'Mar 14, 2028' when that is not the year it is now. */
+export function formatDate(d: PlainDate, today: PlainDate): string {
+	const format = d.slice(0, 4) === today.slice(0, 4) ? shortDate : shortDateWithYear;
+	return format.format(toUtcMidnight(d));
+}
+
+/** 'Mar 14 to Mar 20', or the one date when both are the same. A year they share is given once. */
+export function formatDateRange(start: PlainDate, end: PlainDate, today: PlainDate): string {
+	if (start === end) return formatDate(start, today);
+	const first = start.slice(0, 4) === end.slice(0, 4) ? start : today;
+	return `${formatDate(start, first)} to ${formatDate(end, today)}`;
+}

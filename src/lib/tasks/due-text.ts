@@ -1,0 +1,21 @@
+import { diffDays, formatDate, type PlainDate } from '../dates';
+import type { Task } from '../server/services/tasks';
+
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
+
+/** A day still to come: 'tomorrow', then its weekday while that is not in doubt, then its date. */
+function comingDay(day: PlainDate, today: PlainDate): string {
+	const away = diffDays(today, day);
+	if (away === 1) return 'tomorrow';
+	return away <= 6 ? weekday.format(new Date(day)) : formatDate(day, today);
+}
+
+/** When a task is due, in a few words, as seen from today. */
+export function dueText(task: Pick<Task, 'dueStart' | 'dueEnd'>, today: PlainDate): string {
+	const { dueStart, dueEnd } = task;
+	if (today < dueStart) return comingDay(dueStart, today);
+	if (today === dueEnd) return 'today';
+	if (today < dueEnd) return `until ${comingDay(dueEnd, today)}`;
+	const days = diffDays(dueEnd, today);
+	return `overdue by ${days} ${days === 1 ? 'day' : 'days'}`;
+}

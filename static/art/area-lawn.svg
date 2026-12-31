@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<!-- sticker edge -->
+	<path d="M7 36h50v15q0 7-7 7H14q-7 0-7-7zM9.6 38Q9.6 24.8 10 14Q15.7 27.2 16.4 38zM17.4 38Q17.6 20.9 19 7Q24.3 24.0 24.6 38zM25.2 38Q25.9 19.3 32 4Q34.2 22.7 32.8 38zM33.4 38Q33.7 20.4 36 6Q40.6 23.6 40.6 38zM41.4 38Q42.2 21.5 49 8Q50.4 24.5 48.6 38zM48.8 38Q49.4 25.4 55 15Q56.6 27.6 55.2 38zM6.6 40Q6.4 30.6 5 23Q12.0 32.4 13.4 40zM13.4 40Q13.9 27.4 18 17Q21.3 29.6 20.6 40zM21.4 40Q21.4 29.0 21 20Q27.6 31.0 28.6 40zM28.7 40Q29.3 26.2 34.5 15Q37.4 28.8 36.3 40zM36.4 40Q36.6 29.5 38 21Q43.3 31.4 43.6 40zM43.4 40Q44.2 27.4 51 17Q52.4 29.6 50.6 40zM50.8 40Q51.5 31.2 58 24Q58.9 32.8 57.2 40z" fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round" />
+	<!-- a square of turf: soil below -->
+	<path d="M7 36h50v15q0 7-7 7H14q-7 0-7-7z" fill="#8a5a33" />
+	<path d="M7 50q12 3 25 1t25-1v1q0 7-7 7H14q-7 0-7-7z" fill="#6b4a2b" />
+	<path d="M50 38h7v13q0 7-7 7h-4q5-6 4-20z" fill="#5a3c21" />
+	<path d="M15 46h.01M22.5 52.5h.01M30 46.5h.01M37 53.5h.01M43 47h.01M17 53h.01" stroke="#c08d5a" stroke-width="2.6" stroke-linecap="round" />
+	<path d="M24 41v5M35 42v7M46.5 41v4" fill="none" stroke="#e0c096" stroke-width="1.4" stroke-linecap="round" />
+	<path d="M7 36h50v15q0 7-7 7H14q-7 0-7-7z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<!-- blades, back row then front -->
+	<path d="M9.6 38Q9.6 24.8 10 14Q15.7 27.2 16.4 38zM17.4 38Q17.6 20.9 19 7Q24.3 24.0 24.6 38zM25.2 38Q25.9 19.3 32 4Q34.2 22.7 32.8 38zM33.4 38Q33.7 20.4 36 6Q40.6 23.6 40.6 38zM41.4 38Q42.2 21.5 49 8Q50.4 24.5 48.6 38zM48.8 38Q49.4 25.4 55 15Q56.6 27.6 55.2 38z" fill="#3f8f3c" stroke="#2b2118" stroke-width="2.2" stroke-linejoin="round" />
+	<path d="M6.6 40Q6.4 30.6 5 23Q12.0 32.4 13.4 40zM13.4 40Q13.9 27.4 18 17Q21.3 29.6 20.6 40zM21.4 40Q21.4 29.0 21 20Q27.6 31.0 28.6 40zM28.7 40Q29.3 26.2 34.5 15Q37.4 28.8 36.3 40zM36.4 40Q36.6 29.5 38 21Q43.3 31.4 43.6 40zM43.4 40Q44.2 27.4 51 17Q52.4 29.6 50.6 40zM50.8 40Q51.5 31.2 58 24Q58.9 32.8 57.2 40z" fill="#6cbd58" stroke="#2b2118" stroke-width="2.2" stroke-linejoin="round" />
+	<path d="M8.3 37h47.4v4q-3 2.6-6 0-3 3-6 0-3 3-6 0-3 3-6 0-3 3-6 0-3 3-6 0-3 3-6 0-3 2.6-7.4 0z" fill="#58a84a" />
+	<path d="M7 39v2.2q4 2.4 7.4 0 3 3 6 0 3 3 6 0 3 3 6 0 3 3 6 0 3 3 6 0 3 3 6 0 3 2.4 6.6 0V39" fill="none" stroke="#2b2118" stroke-width="2.2" stroke-linejoin="round" />
+	<path d="M9.2 36.6Q8.2 31.5 7.0 27.4M16.1 35.4Q16.1 28.5 17.6 23.0M24.1 36.0Q23.3 30.0 22.6 25.2M31.6 35.0Q31.7 27.5 33.7 21.5M39.1 36.2Q38.6 30.5 38.8 25.9M46.1 35.4Q46.5 28.5 49.4 23.0M53.2 36.8Q53.6 32.0 56.4 28.2" fill="none" stroke="#c9efb4" stroke-width="1.5" stroke-linecap="round" />
+</svg>

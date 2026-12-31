@@ -16,4 +16,4 @@ node scripts/art/raster.js
 
 `raster.js` needs Playwright's Chromium (`pnpm exec playwright install chromium`) and [`cwebp`](https://developers.google.com/speed/webp/docs/cwebp) on your `PATH`. It prints the contrast of white text on each tile: the 99th percentile should stay at 4.5 or higher, because the launcher's labels sit on the grass.
 
-`static/art/tool-week.svg` and `static/art/tool-calendar.svg` are drawn by hand. Edit them directly.
+The other drawings in `static/art/` are drawn by hand. Edit them directly: `tool-week.svg` and `tool-calendar.svg` for the launcher, `area-*.svg` for each kind of area, `event-*.svg` for events, and `yard-*.svg` for the yard as a whole.

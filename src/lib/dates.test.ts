@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { addDays, diffDays, monthDayInYear, todayInZone } from './dates';
+import {
+	addDays,
+	diffDays,
+	formatDate,
+	formatDateRange,
+	monthDayInYear,
+	todayInZone
+} from './dates';
 
 describe('addDays', () => {
 	test('rolls over the end of a month', () => {
@@ -54,5 +61,29 @@ describe('monthDayInYear', () => {
 
 	test('keeps 29 February in a leap year', () => {
 		expect(monthDayInYear('02-29', 2028)).toBe('2028-02-29');
+	});
+});
+
+describe('formatDate', () => {
+	test('leaves out the year it is now', () => {
+		expect(formatDate('2027-03-14', '2027-12-31')).toBe('Mar 14');
+	});
+
+	test('names any other year', () => {
+		expect(formatDate('2028-01-01', '2027-12-31')).toBe('Jan 1, 2028');
+	});
+});
+
+describe('formatDateRange', () => {
+	test('gives both ends', () => {
+		expect(formatDateRange('2027-12-30', '2028-01-05', '2027-12-31')).toBe('Dec 30 to Jan 5, 2028');
+	});
+
+	test('gives a year they share once', () => {
+		expect(formatDateRange('2028-01-05', '2028-01-11', '2027-12-31')).toBe('Jan 5 to Jan 11, 2028');
+	});
+
+	test('gives a single day once', () => {
+		expect(formatDateRange('2027-03-14', '2027-03-14', '2027-03-01')).toBe('Mar 14');
 	});
 });

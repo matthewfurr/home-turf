@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import Launcher from '#lib/components/shell/Launcher.svelte';
 	import LawnBackground from '#lib/components/shell/LawnBackground.svelte';
@@ -12,7 +13,24 @@
 		tools.find(({ href }) => page.url.pathname === href || page.url.pathname.startsWith(`${href}/`))
 			?.id
 	);
+
+	let refreshing = false;
+
+	/** Brings the page up to date when it is looked at again. Coming back can send both events. */
+	async function refresh() {
+		// Offline, loading would put an error where the page was.
+		if (refreshing || document.visibilityState !== 'visible' || !navigator.onLine) return;
+		refreshing = true;
+		try {
+			await invalidate('app:today', true);
+		} finally {
+			refreshing = false;
+		}
+	}
 </script>
+
+<svelte:document onvisibilitychange={refresh} />
+<svelte:window onfocus={refresh} />
 
 <LawnBackground pattern={data.lawnPattern} />
 
