@@ -77,9 +77,45 @@ async function checkSubject(
 	if (found.archivedAt) throw invalid('subjectId', 'That area is archived.');
 }
 
-function checkExpected(expectedStart: PlainDate, expectedEnd: PlainDate): void {
-	if (expectedEnd < expectedStart) {
+type Dates = Pick<YardEvent, (typeof dateFields)[number]>;
+
+/**
+ * Refuses dates that are out of order, naming the one in the way. `current` is what the event holds
+ * now, to tell which side is being changed. The table's `event_span_ordered` check backs this up
+ * for every write, the frost dates' included.
+ */
+function checkSpan(next: Dates, current?: Dates): void {
+	if (next.expectedEnd < next.expectedStart) {
 		throw invalid('expectedEnd', "The end can't be before the start.");
+	}
+	const start = next.actualStart ?? next.expectedStart;
+	const end = next.actualEnd ?? next.expectedEnd;
+	if (end >= start) return;
+	if (next.actualStart !== current?.actualStart) {
+		throw invalid('actualStart', `The start can't be after the end date, ${end}.`);
+	}
+	if (next.expectedStart !== current?.expectedStart) {
+		throw invalid('expectedStart', `The start can't be after the end date, ${end}.`);
+	}
+	const field = next.actualEnd !== current.actualEnd ? 'actualEnd' : 'expectedEnd';
+	throw invalid(field, `The end can't be before the start date, ${start}.`);
+}
+
+function isOneDay(dates: Dates): boolean {
+	return dates.expectedStart === dates.expectedEnd;
+}
+
+/**
+ * A one-day event is confirmed whole or not at all. Clearing one of its actual dates clears both,
+ * and one that is set on its own is copied to the other.
+ */
+function keepWhole(next: Dates, patch: Partial<Dates>): void {
+	if (!isOneDay(next)) return;
+	if (patch.actualStart === null || patch.actualEnd === null) {
+		next.actualStart = next.actualEnd = null;
+	} else {
+		next.actualStart ??= next.actualEnd;
+		next.actualEnd ??= next.actualStart;
 	}
 }
 
@@ -90,7 +126,7 @@ export async function afterEventDatesChanged(ctx: Ctx, eventId: string): Promise
 /** Adds an event of the household's own. */
 export async function createEvent(ctx: Ctx, input: EventInput): Promise<YardEvent> {
 	const { subjectType = 'yard', subjectId = null, ...values } = checkInput(eventInput, input);
-	checkExpected(values.expectedStart, values.expectedEnd);
+	checkSpan({ ...values, actualStart: null, actualEnd: null });
 	await checkSubject(ctx, subjectType, subjectId);
 	const [row] = await ctx.db
 		.insert(event)
@@ -122,6 +158,7 @@ export async function updateEvent(
 		}
 		// Moving an event to the yard leaves its area behind.
 		if (parsed.subjectType === 'yard' && parsed.subjectId === undefined) next.subjectId = null;
+		keepWhole(next, parsed);
 
 		const subjectChanged =
 			next.subjectType !== current.subjectType || next.subjectId !== current.subjectId;
@@ -136,16 +173,7 @@ export async function updateEvent(
 		if (subjectChanged) await checkSubject(inTx, next.subjectType, next.subjectId);
 
 		const datesChanged = dateFields.some((field) => next[field] !== current[field]);
-		if (datesChanged) {
-			checkExpected(next.expectedStart, next.expectedEnd);
-			const start = next.actualStart ?? next.expectedStart;
-			const end = next.actualEnd ?? next.expectedEnd;
-			if (end < start) {
-				throw next.actualStart !== current.actualStart
-					? invalid('actualStart', `The start can't be after the end date, ${end}.`)
-					: invalid('actualEnd', `The end can't be before the start date, ${start}.`);
-			}
-		}
+		if (datesChanged) checkSpan(next, current);
 
 		const [row] = await tx.update(event).set(next).where(eq(event.id, id)).returning();
 		if (datesChanged) await afterEventDatesChanged(inTx, id);
@@ -153,13 +181,17 @@ export async function updateEvent(
 	});
 }
 
-/** Records that an event started, finished or, for a one-day event, happened. */
+/**
+ * Records that an event started, finished or, for a one-day event, happened. A one-day event takes
+ * the date for both, whichever edge is named.
+ */
 export async function confirmEvent(
 	ctx: Ctx,
 	id: string,
 	input: { edge: 'start' | 'end' | 'both'; date?: PlainDate }
 ): Promise<YardEvent> {
-	const { edge, date = await yardToday(ctx) } = checkInput(confirmation, input);
+	const { edge: asked, date = await yardToday(ctx) } = checkInput(confirmation, input);
+	const edge = isOneDay(await getEvent(ctx, id)) ? 'both' : asked;
 	return updateEvent(ctx, id, {
 		actualStart: edge === 'end' ? undefined : date,
 		actualEnd: edge === 'start' ? undefined : date

@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, test } from 'vitest';
 import type { Actor } from '../context';
 import { area, event, yard } from '../db/schema';
@@ -165,6 +166,26 @@ describe('frost events', () => {
 		expect([done.actualStart, done.actualEnd]).toEqual(['2027-03-25', '2027-03-25']);
 	});
 
+	it('stay whole when the profile moves past a day confirmed by one edge', async () => {
+		await saveYard(t.ctx(), profile);
+		const spring = await frost('last_spring_frost');
+		await confirmEvent(t.ctx(), spring.id, { edge: 'start', date: '2027-03-25' });
+		await saveYard(t.ctx(), { ...profile, lastSpringFrost: '04-10' });
+
+		expect(await getEvent(t.ctx(), spring.id)).toMatchObject({
+			expectedStart: '2027-04-10',
+			expectedEnd: '2027-04-10',
+			actualStart: '2027-03-25',
+			actualEnd: '2027-03-25'
+		});
+		// The effective span is 25 March alone.
+		const ids = async (from: string, to: string) =>
+			(await listEvents(t.ctx(), { from, to })).map((e) => e.id);
+		expect(await ids('2027-03-25', '2027-03-25')).toContain(spring.id);
+		expect(await ids('2027-03-01', '2027-03-24')).not.toContain(spring.id);
+		expect(await ids('2027-03-26', '2027-04-30')).not.toContain(spring.id);
+	});
+
 	it('can have a confirmation cleared', async () => {
 		await saveYard(t.ctx(), profile);
 		const spring = await frost('last_spring_frost');
@@ -229,6 +250,62 @@ describe('events', () => {
 		const now = new Date('2027-03-01T03:30:00Z');
 		const done = await confirmEvent(t.ctx(undefined, now), bloom.id, { edge: 'both' });
 		expect(done.actualStart).toBe('2027-02-28');
+	});
+
+	const oneDay = { title: 'Aerate', expectedStart: '2027-04-10', expectedEnd: '2027-04-10' };
+
+	it.each(['start', 'end'] as const)(
+		"confirms a one-day event whole when asked for its '%s'",
+		async (edge) => {
+			const { id } = await createEvent(t.ctx(), oneDay);
+			// Either side of the expected day, which a single edge could not be.
+			for (const date of ['2027-04-20', '2027-04-01']) {
+				const done = await confirmEvent(t.ctx(), id, { edge, date });
+				expect([done.actualStart, done.actualEnd]).toEqual([date, date]);
+			}
+		}
+	);
+
+	it('keeps both confirmations of a one-day event together when edited', async () => {
+		const { id } = await createEvent(t.ctx(), oneDay);
+		for (const field of ['actualStart', 'actualEnd'] as const) {
+			const set = await updateEvent(t.ctx(), id, { [field]: '2027-04-12' });
+			expect([set.actualStart, set.actualEnd]).toEqual(['2027-04-12', '2027-04-12']);
+			const cleared = await updateEvent(t.ctx(), id, { [field]: null });
+			expect([cleared.actualStart, cleared.actualEnd]).toEqual([null, null]);
+		}
+	});
+
+	it('confirms the other edge when a half-confirmed event becomes one day', async () => {
+		const { id } = await createEvent(t.ctx(), camellia);
+		await confirmEvent(t.ctx(), id, { edge: 'start', date: '2027-02-01' });
+		const done = await updateEvent(t.ctx(), id, {
+			expectedStart: '2027-04-10',
+			expectedEnd: '2027-04-10'
+		});
+		expect([done.actualStart, done.actualEnd]).toEqual(['2027-02-01', '2027-02-01']);
+	});
+
+	it('refuses an edit that would end the event before it starts, naming the date', async () => {
+		const { id } = await createEvent(t.ctx(), camellia);
+		await confirmEvent(t.ctx(), id, { edge: 'start', date: '2027-03-15' });
+		await expect(updateEvent(t.ctx(), id, { expectedEnd: '2027-03-01' })).rejects.toMatchObject({
+			code: 'invalid',
+			fields: { expectedEnd: "The end can't be before the start date, 2027-03-15." }
+		});
+		await updateEvent(t.ctx(), id, { actualStart: null });
+		await confirmEvent(t.ctx(), id, { edge: 'end', date: '2027-02-01' });
+		await expect(updateEvent(t.ctx(), id, { expectedStart: '2027-02-15' })).rejects.toMatchObject({
+			code: 'invalid',
+			fields: { expectedStart: "The start can't be after the end date, 2027-02-01." }
+		});
+	});
+
+	it('is never stored ending before it starts, however it is written', async () => {
+		const { id } = await createEvent(t.ctx(), camellia);
+		await expect(
+			t.db.update(event).set({ actualEnd: '2027-01-01' }).where(eq(event.id, id))
+		).rejects.toMatchObject({ cause: { constraint_name: 'event_span_ordered' } });
 	});
 
 	it('refuses input that does not fit', async () => {

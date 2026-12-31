@@ -71,5 +71,12 @@ export const event = pgTable(
 		// The year a frost event is for. Events people add have none, so never clash below.
 		year: integer('year')
 	},
-	(table) => [unique('event_kind_year').on(table.kind, table.year)]
+	(table) => [
+		unique('event_kind_year').on(table.kind, table.year),
+		// What happened, or else what is expected, cannot end before it starts.
+		check(
+			'event_span_ordered',
+			sql`coalesce(${table.actualEnd}, ${table.expectedEnd}) >= coalesce(${table.actualStart}, ${table.expectedStart})`
+		)
+	]
 );

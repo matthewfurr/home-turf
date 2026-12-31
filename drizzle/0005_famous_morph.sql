@@ -1,0 +1,1 @@
+ALTER TABLE "event" ADD CONSTRAINT "event_span_ordered" CHECK (coalesce("event"."actual_end", "event"."expected_end") >= coalesce("event"."actual_start", "event"."expected_start"));
