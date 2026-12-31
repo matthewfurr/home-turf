@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { searchPlaces } from './geocoding';
 
 const respond = (body: unknown, status = 200) =>
@@ -7,7 +7,11 @@ const respond = (body: unknown, status = 200) =>
 const unavailable = { name: 'AppError', code: 'unavailable' };
 
 describe('searchPlaces', () => {
-	afterEach(() => vi.useRealTimers());
+	beforeEach(() => vi.spyOn(console, 'error').mockImplementation(() => {}));
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
 
 	it('asks Open-Meteo for up to eight US places', async () => {
 		const fetchFn = respond({});
@@ -57,6 +61,13 @@ describe('searchPlaces', () => {
 
 	it('is unavailable on a status other than 200', async () => {
 		await expect(searchPlaces('Columbia', respond({}, 500))).rejects.toMatchObject(unavailable);
+	});
+
+	it('logs why, for whoever runs the server', async () => {
+		const cause = new TypeError('fetch failed');
+		const fetchFn = vi.fn<typeof fetch>().mockRejectedValue(cause);
+		await expect(searchPlaces('Columbia', fetchFn)).rejects.toMatchObject(unavailable);
+		expect(console.error).toHaveBeenCalledWith('Place search failed:', cause);
 	});
 
 	it('gives up after five seconds', async () => {

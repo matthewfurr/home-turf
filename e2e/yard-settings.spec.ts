@@ -69,6 +69,39 @@ test('a forged or broken search is refused', async ({ request }) => {
 	});
 });
 
+test('a broken save is refused', async ({ request }) => {
+	const res = await request.post('/settings/yard?/save', {
+		data: 'nonsense',
+		headers: { ...formHeaders, 'content-type': 'multipart/form-data; boundary=x' }
+	});
+	expect(res.status()).toBe(422);
+});
+
+test('a search that is under way cannot be sent again', async ({ page }) => {
+	let searches = 0;
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => (answer = resolve));
+	await page.route('**/settings/yard?/search', async (route) => {
+		searches++;
+		await held;
+		await route.continue();
+	});
+	await page.goto('/settings/yard');
+	await page.waitForLoadState('networkidle');
+
+	const query = page.getByLabel('Town or ZIP code');
+	await query.fill('Columbia');
+	await query.press('Enter');
+	const button = page.getByRole('button', { name: 'Searching' });
+	await expect(button).toHaveAttribute('aria-disabled', 'true');
+	await query.press('Enter');
+	await query.press('Enter');
+	answer();
+	await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeEnabled();
+	await expect(page.getByText('Location data based on GeoNames')).toBeVisible();
+	expect(searches).toBe(1);
+});
+
 test('the saved yard is shown', async ({ page }) => {
 	await page.goto('/settings/yard');
 	await expect(page.getByLabel('Yard name')).toHaveValue('Home');

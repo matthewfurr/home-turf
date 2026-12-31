@@ -1,4 +1,8 @@
 engineStrict: true
 allowBuilds:
   esbuild: true
+  # An optional native speed-up that mapshaper brings. It works without.
+  msgpackr-extract: false
+  # For GeoPackage files, which the zone map's build script does not read.
+  better-sqlite3: false
 savePrefix: ''

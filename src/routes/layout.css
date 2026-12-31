@@ -3,6 +3,10 @@
 @import 'shadcn-svelte/tailwind.css';
 @import '@fontsource-variable/gabarito';
 
+/* Tailwind reads the project's files for class names. The zone map's data is over a megabyte on one
+   line, which holds the build up for minutes, and it has no classes in it. */
+@source not '../../static/geo';
+
 /* Home Turf is light only. Nothing sets .dark, so `dark:` classes that arrive
    with a newly added shadcn-svelte component stay inert. */
 @custom-variant dark (&:is(.dark *));

@@ -43,6 +43,60 @@ test('when the search is down, the form asks for the location', async ({ page })
 	await expectAccessible(page);
 });
 
+/** A point of the zone map, on the screen, that belongs to some other zone than `zone`. */
+async function pointOutside(page: Page, zone: string) {
+	await page.getByTestId('zone-map').scrollIntoViewIfNeeded();
+	return page.getByTestId('zone-map').evaluate((map, zone) => {
+		const box = map.getBoundingClientRect();
+		for (let y = box.top + 10; y < box.bottom; y += 10) {
+			for (let x = box.left + 10; x < box.right; x += 10) {
+				const other = document.elementFromPoint(x, y)?.getAttribute('data-zone');
+				if (other && other !== zone) return { x, y, zone: other };
+			}
+		}
+		throw new Error('No other zone on the map');
+	}, zone);
+}
+
+test('the zone map suggests the zone at the yard, and a click on it chooses', async ({ page }) => {
+	await page.context().addCookies(session);
+	await page.goto('/setup/yard');
+	await page.waitForLoadState('networkidle');
+	const select = page.getByLabel('USDA hardiness zone');
+	await expect(select).toHaveValue('');
+
+	await searchFor(page, 'Columbia');
+	await page.getByRole('button', { name: /^Columbia, South Carolina/ }).click();
+	await expect(select).toHaveValue('8b');
+	await expect(page.getByText('Chosen zone: 8b')).toBeVisible();
+	await expect(page.getByText('This is not the official USDA Plant Hardiness')).toBeVisible();
+
+	const other = await pointOutside(page, '8b');
+	await page.mouse.click(other.x, other.y);
+	await expect(select).toHaveValue(other.zone);
+	await expect(page.getByText(`Chosen zone: ${other.zone}`)).toBeVisible();
+	await expect(page.getByText('At your yard: zone 8b')).toBeVisible();
+
+	// And the other way round: the list moves the map's outline.
+	await select.selectOption('3a');
+	await expect(page.getByText('Chosen zone: 3a')).toBeVisible();
+
+	const wholeCountry = page.getByRole('button', { name: 'Show whole country' });
+	await wholeCountry.click();
+	await expect(page.getByRole('button', { name: 'Zoom to your yard' })).toBeVisible();
+	await expect(select).toHaveValue('3a');
+	await expectAccessible(page);
+});
+
+test('without the map data, the list alone chooses the zone', async ({ page }) => {
+	await page.context().addCookies(session);
+	await page.route('**/geo/phz-2023.topojson', (route) => route.abort());
+	await page.goto('/setup/yard');
+	await expect(page.getByText('The zone map could not be loaded.')).toBeVisible();
+	await page.getByLabel('USDA hardiness zone').selectOption('8b');
+	await expect(page.getByLabel('USDA hardiness zone')).toHaveValue('8b');
+});
+
 test('typed coordinates complete setup, even without JavaScript', async ({ browser }) => {
 	const context = await browser.newContext({ javaScriptEnabled: false });
 	await context.addCookies(session);

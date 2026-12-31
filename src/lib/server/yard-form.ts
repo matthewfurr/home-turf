@@ -13,12 +13,16 @@ function context({ locals }: RequestEvent): Ctx {
 	return { db, actor: locals.actor, now: new Date() };
 }
 
-/** What was typed, to fill the form in again. A body that is not a form gives nothing. */
+/** A body that is not a form gives nothing. */
+function formData(event: RequestEvent): Promise<FormData> {
+	return event.request.formData().catch(() => new FormData());
+}
+
+/** What was typed, to fill the form in again. */
 async function typed(event: RequestEvent): Promise<Record<string, string>> {
 	context(event);
 	const values: Record<string, string> = {};
-	const data = await event.request.formData().catch(() => new FormData());
-	for (const [name, value] of data) {
+	for (const [name, value] of await formData(event)) {
 		if (typeof value === 'string') values[name] = value;
 	}
 	return values;
@@ -67,7 +71,7 @@ function parseJson(text: string | undefined): unknown {
 /** Saves the profile, or says what is wrong with it. */
 export async function save(event: RequestEvent) {
 	const ctx = context(event);
-	const form = parseForm(yardInput, await event.request.formData());
+	const form = parseForm(yardInput, await formData(event));
 	if (!form.ok) return fail(422, { fields: form.fields, values: form.values });
 	await saveYard(ctx, form.value);
 }

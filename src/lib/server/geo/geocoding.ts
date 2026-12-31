@@ -39,7 +39,8 @@ export async function searchPlaces(query: string, fetchFn: typeof fetch = fetch)
 		if (!res.ok) throw new Error(`Place search answered ${res.status}`);
 		const { results = [] } = response.parse(await res.json());
 		return results.map(({ timezone, ...place }) => ({ ...place, timeZone: timezone }));
-	} catch {
+	} catch (error) {
+		console.error('Place search failed:', error);
 		throw new AppError('unavailable', 'Place search is not available right now.');
 	} finally {
 		clearTimeout(timer);

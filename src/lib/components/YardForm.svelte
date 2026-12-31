@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import ZoneMap from '#lib/components/ZoneMap.svelte';
 	import ZoneSelect from '#lib/components/ZoneSelect.svelte';
 	import type { Yard, YardFormState } from '#lib/schemas/yard.ts';
 	import type { Place } from '#lib/server/geo/geocoding.ts';
@@ -35,6 +36,7 @@
 	});
 
 	let places = $state(untrack(() => form?.places));
+	let searching = $state(false);
 	// Set when place search cannot be reached: the location is then typed.
 	let manual = $state(untrack(() => form?.values?.manual === '1'));
 
@@ -45,6 +47,12 @@
 	const placeMissing = $derived(
 		Boolean(fields.placeName || fields.latitude || fields.longitude || fields.timeZone)
 	);
+
+	/** A location field as a number, or null while it does not hold one. */
+	function degrees(text: string, limit: number): number | null {
+		const number = Number(text);
+		return text.trim() !== '' && Math.abs(number) <= limit ? number : null;
+	}
 
 	let chosen = $state<HTMLElement>();
 	let saveButton = $state<HTMLElement | null>(null);
@@ -104,12 +112,23 @@
 	action="?/save"
 	novalidate
 	onkeydown={submitOnEnter}
-	{@attach enhance(() => async ({ result, update }) => {
-		await update({ reset: false });
-		if (result.type !== 'success' && result.type !== 'failure') return;
-		const data = result.data as YardFormState | undefined;
-		places = data?.places;
-		if (data?.values) manual = data.values.manual === '1';
+	{@attach enhance(({ action, cancel }) => {
+		const search = action.search === '?/search';
+		if (search) {
+			if (searching) return cancel();
+			searching = true;
+		}
+		return async ({ result, update }) => {
+			try {
+				await update({ reset: false });
+				if (result.type !== 'success' && result.type !== 'failure') return;
+				const data = result.data as YardFormState | undefined;
+				places = data?.places;
+				if (data?.values) manual = data.values.manual === '1';
+			} finally {
+				if (search) searching = false;
+			}
+		};
 	})}
 >
 	<Field.Group class="gap-5">
@@ -140,14 +159,19 @@
 						bind:value={values.query}
 						aria-describedby={form?.searchError ? `${id}-search-error` : undefined}
 					/>
-					<Button type="submit" formaction="?/search">Search</Button>
+					<!-- Not `disabled`, which would take the focus away. -->
+					<Button type="submit" formaction="?/search" aria-disabled={searching || undefined}>
+						{searching ? 'Searching…' : 'Search'}
+					</Button>
 				</div>
 				{#if form?.searchError}
 					<Field.Error id="{id}-search-error">{form.searchError}</Field.Error>
 				{/if}
 			</Field.Field>
 
-			<div role="status" class="text-sm font-semibold empty:hidden">
+			<!-- Always in the page, or some screen readers miss what arrives in it. Empty, it takes no
+			     room: `absolute` leaves it out of the gap between its neighbours. -->
+			<div role="status" class="text-sm font-semibold empty:absolute">
 				{#if manual}
 					Place search is not available right now. Type the location instead.
 				{:else if places?.length === 0}
@@ -224,14 +248,23 @@
 			{/if}
 		</Field.Set>
 
-		<ZoneSelect bind:value={values.hardinessZone} error={fields.hardinessZone} />
+		<div class="flex flex-col gap-3">
+			<ZoneMap
+				latitude={degrees(values.latitude, 90)}
+				longitude={degrees(values.longitude, 180)}
+				bind:value={
+					() => values.hardinessZone || null, (zone) => (values.hardinessZone = zone ?? '')
+				}
+			/>
+			<ZoneSelect bind:value={values.hardinessZone} error={fields.hardinessZone} />
+		</div>
 
 		{#each frostDates as date (date.name)}
 			<MonthDayPicker {...date} bind:value={values[date.name]} error={fields[date.name]} />
 		{/each}
 
 		<Button type="submit" variant="primary" bind:ref={saveButton}>Save yard</Button>
-		<p role="status" class="text-sm font-semibold empty:hidden">
+		<p role="status" class="text-sm font-semibold empty:absolute">
 			{#if form?.saved}Yard saved.{/if}
 		</p>
 	</Field.Group>
