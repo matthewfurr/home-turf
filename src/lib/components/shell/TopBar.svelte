@@ -2,20 +2,24 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { resolve } from '$app/paths';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import type { PlainDate } from '#lib/dates.ts';
+	import { diffDays, formatDate, type PlainDate } from '#lib/dates.ts';
 
 	type Props = {
 		date: PlainDate;
 		/** USDA hardiness zone, such as '8a'. */
 		zone?: string;
-		/** The latest soil temperature, already formatted. */
-		soil?: string;
+		/** The latest soil temperature, already formatted, and the day it is for. */
+		soil?: { temperature: string; date: PlainDate };
 		user?: { name: string };
 	};
 
 	let { date, zone, soil, user }: Props = $props();
 
 	let signOutForm = $state<HTMLFormElement>();
+
+	const soilDate = $derived(soil && formatDate(soil.date, date));
+	// An old reading says so without being hovered over.
+	const soilIsOld = $derived(soil !== undefined && diffDays(soil.date, date) > 2);
 
 	const dateFormat = new Intl.DateTimeFormat('en-US', {
 		weekday: 'short',
@@ -40,7 +44,11 @@
 	>
 		<li><time datetime={date}>{dateFormat.format(new Date(date))}</time></li>
 		{#if zone}<li>Zone {zone}</li>{/if}
-		{#if soil}<li>Soil {soil}</li>{/if}
+		{#if soil}
+			<li title="Soil temperature on {soilDate}">
+				Soil {soil.temperature}{#if soilIsOld}&nbsp;· {soilDate}{/if}
+			</li>
+		{/if}
 	</ul>
 	{#if user}
 		<!-- The menu closes, and takes its items with it, before a form inside it could be sent. -->

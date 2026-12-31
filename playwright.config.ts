@@ -5,11 +5,12 @@ import { ownerSession } from './e2e/helpers';
 const origin = 'http://localhost:4173';
 const freshOrigin = 'http://localhost:4175';
 
-// The geocoding stub answers place searches, so no test reaches the internet.
+// The Open-Meteo stub answers place searches and forecasts, so no test reaches the internet.
 const appEnv = (databaseUrl: string, appOrigin: string) => ({
 	DATABASE_URL: databaseUrl,
 	ORIGIN: appOrigin,
-	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search'
+	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search',
+	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast'
 });
 
 export default defineConfig({

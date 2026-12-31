@@ -7,6 +7,7 @@ import { setClientAddress } from '#lib/server/auth/client-address.ts';
 import type { Actor } from '#lib/server/context.ts';
 import { db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
+import { startJobs } from '#lib/server/jobs/index.ts';
 import { anyUser } from '#lib/server/services/accounts.ts';
 import { getYard } from '#lib/server/services/yard.ts';
 
@@ -14,7 +15,21 @@ export const init: ServerInit = async () => {
 	if (building) return;
 	getAuth(db); // Throws if the secret or origin is missing, so the server does not start.
 	await migrate(db);
+	if (!process.env.VITEST) startBackgroundJobs();
 };
+
+/** Not waited for: the app serves without the jobs, while they start and if they cannot. */
+function startBackgroundJobs(): void {
+	const started = startJobs(db);
+	started.catch((error) => console.error('Background jobs did not start:', error));
+	// Emitted by the built server once it has closed, on SIGTERM or SIGINT.
+	process.once('sveltekit:shutdown', () => {
+		started.then(
+			(jobs) => jobs.stop().catch((error) => console.error('Stopping the jobs failed:', error)),
+			() => {} // Logged above.
+		);
+	});
+}
 
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.actor = null;

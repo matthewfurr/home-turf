@@ -9,6 +9,7 @@ import {
 	integer,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	unique
@@ -139,4 +140,19 @@ export const logEntry = pgTable(
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull()
 	},
 	(table) => [index('log_entry_task').on(table.taskId)]
+);
+
+/** Soil temperature on one day, at one depth, as one source gave it. In degrees Celsius. */
+export const soilReading = pgTable(
+	'soil_reading',
+	{
+		date: date('date', { mode: 'string' }).notNull(),
+		depthCm: integer('depth_cm').notNull(),
+		source: text('source', { enum: ['open-meteo'] }).notNull(),
+		meanC: doublePrecision('mean_c').notNull(),
+		minC: doublePrecision('min_c').notNull(),
+		maxC: doublePrecision('max_c').notNull(),
+		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull()
+	},
+	(table) => [primaryKey({ columns: [table.date, table.depthCm, table.source] })]
 );
