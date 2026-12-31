@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { dueText, isOverdue } from './due-text';
+import { dueText, isOverdue, statusText } from './due-text';
 
 // 2027-03-01 is a Monday.
 const today = '2027-03-01';
@@ -35,4 +35,13 @@ test('a weekday is still a weekday across a new year', () => {
 test('a task is overdue from the day after its last', () => {
 	expect(isOverdue({ dueEnd: '2027-02-28' }, today)).toBe(true);
 	expect(isOverdue({ dueEnd: '2027-03-01' }, today)).toBe(false);
+});
+
+test('statusText says when it is due until it is done or skipped', () => {
+	const task = { dueStart: '2027-03-10', dueEnd: '2027-03-12', completedOn: null };
+	expect(statusText({ ...task, status: 'todo' }, '2027-03-14')).toBe('overdue by 2 days');
+	expect(statusText({ ...task, status: 'skipped' }, '2027-03-14')).toBe('Skipped');
+	const done = { ...task, status: 'done', completedOn: '2027-03-12' } as const;
+	expect(statusText(done, '2027-03-12')).toBe('Done today');
+	expect(statusText(done, '2027-03-14')).toBe('Done Mar 12');
 });

@@ -1,10 +1,8 @@
 import { resolve } from '$app/paths';
+import { actionAt, idOf, oneOf, taskPanels, type TaskPanel } from '#lib/page-address.ts';
 
 export const weekLists = ['due', 'coming', 'done'] as const;
 export type WeekList = (typeof weekLists)[number];
-
-export const taskPanels = ['edit', 'reschedule', 'delete'] as const;
-export type TaskPanel = (typeof taskPanels)[number];
 
 /** Everything the page shows is in its address, so it works without JavaScript and survives a reload. */
 export type WeekAddress = {
@@ -19,10 +17,6 @@ export type WeekAddress = {
 	saved?: string;
 };
 
-function oneOf<T extends string>(values: readonly T[], value: string | null): T | undefined {
-	return values.find((known) => known === value);
-}
-
 export function readAddress(params: URLSearchParams): WeekAddress {
 	const task = params.get('task');
 	const panel = oneOf(taskPanels, params.get('open'));
@@ -31,8 +25,7 @@ export function readAddress(params: URLSearchParams): WeekAddress {
 		area: params.get('area') ?? undefined,
 		add: params.has('add'),
 		open: task && panel ? { task, panel } : undefined,
-		// Only what could be an id: this one is looked up.
-		saved: params.get('saved')?.match(/^[\w-]+$/)?.[0]
+		saved: idOf(params.get('saved'))
 	};
 }
 
@@ -56,6 +49,5 @@ export function weekHref(address: WeekAddress): string {
 
 /** Where a form posts to. The page it comes back to is the one at `address`. */
 export function weekAction(name: string, address: WeekAddress): string {
-	const search = query(address);
-	return `?${search && `${search}&`}/${name}`;
+	return actionAt(name, query(address));
 }

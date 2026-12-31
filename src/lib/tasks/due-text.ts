@@ -25,3 +25,13 @@ export function dueText(task: Pick<Task, 'dueStart' | 'dueEnd'>, today: PlainDat
 	if (today < dueStart) return comingDay(dueStart, today);
 	return today === dueEnd ? 'today' : `until ${comingDay(dueEnd, today)}`;
 }
+
+/** How a task stands: when it is due while it is to do, and after that how it ended. */
+export function statusText(
+	task: Pick<Task, 'status' | 'completedOn' | 'dueStart' | 'dueEnd'>,
+	today: PlainDate
+): string {
+	if (task.status === 'todo') return dueText(task, today);
+	if (task.status === 'skipped' || !task.completedOn) return 'Skipped';
+	return `Done ${task.completedOn === today ? 'today' : formatDate(task.completedOn, today)}`;
+}

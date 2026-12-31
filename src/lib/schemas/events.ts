@@ -16,6 +16,37 @@ export const eventInput = z.object({
 	expectedEnd: plainDate
 });
 
+/** What the event form sends, made into what `createEvent` takes. */
+export const eventForm = z
+	.discriminatedUnion(
+		'length',
+		[
+			// A one-day event ends on the day it starts. The form's end date is hidden, whatever it holds.
+			z.object({
+				length: z.literal('day'),
+				title,
+				subjectId: z.string(),
+				expectedStart: plainDate
+			}),
+			z.object({
+				length: z.literal('span'),
+				title,
+				subjectId: z.string(),
+				expectedStart: plainDate,
+				expectedEnd: plainDate
+			})
+		],
+		'Choose how long it lasts.'
+	)
+	.transform((form) => ({
+		title: form.title,
+		// The "Whole yard" option sends an empty string.
+		subjectType: form.subjectId ? ('area' as const) : ('yard' as const),
+		subjectId: form.subjectId || null,
+		expectedStart: form.expectedStart,
+		expectedEnd: form.length === 'day' ? form.expectedStart : form.expectedEnd
+	}));
+
 export const eventPatch = eventInput
 	.extend({ actualStart: plainDate.nullable(), actualEnd: plainDate.nullable() })
 	.partial();

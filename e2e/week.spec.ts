@@ -71,6 +71,15 @@ test('a task due today is added, done and reopened', async ({ page }) => {
 	await expectAccessible(page);
 
 	await title.fill('Mulch the roses');
+	await page.getByLabel('End').fill(addDays(today, -1));
+	await page.getByRole('button', { name: 'Add task' }).click();
+	await expect(page.getByLabel('End')).toHaveAccessibleDescription(
+		"The end can't be before the start."
+	);
+	// What was typed is still there.
+	await expect(title).toHaveValue('Mulch the roses');
+	await expect(page.getByLabel('End')).toHaveValue(addDays(today, -1));
+
 	await expect(page.getByLabel('Area', { exact: true })).toHaveValue(area.id);
 	await page.getByLabel('Start').fill(today);
 	await page.getByLabel('End').fill(today);
@@ -113,6 +122,7 @@ test('a task that follows an event moves when the event finishes', async ({ page
 	await expect(page.getByText(`Due ${expected}`)).toBeVisible();
 	await expectAccessible(page);
 	await page.getByRole('button', { name: 'Add task' }).click();
+	await expect(page.getByRole('status')).toContainText('is saved');
 
 	await openList(page, 'Coming up');
 	await expect(row(page, 'Trim the camellia')).toBeVisible();
@@ -149,6 +159,22 @@ test('a task that follows an event moves when the event finishes', async ({ page
 	await expect(row(page, 'Trim the camellia')).toHaveCount(0);
 });
 
+test('confirming a date too long ago to list says so, and keeps the keyboard', async ({ page }) => {
+	await open(page);
+	const card = page.getByRole('article', { name: bloom.title });
+	await card.getByRole('button', { name: 'Started today' }).click();
+	await expect(card).toBeFocused();
+	await expect(page.getByRole('status')).toContainText('Started');
+	await card.getByRole('button', { name: 'Undo started' }).click();
+	await card.getByText('On another date').click();
+	await card.getByLabel('Finished').check();
+	await card.getByLabel('Date').fill(addDays(today, -9));
+	await card.getByRole('button', { name: 'Save date' }).click();
+	await expect(card).toHaveCount(0);
+	await expect(page.getByRole('status')).toContainText(`“${bloom.title}” is saved.`);
+	await expect(page.getByRole('heading', { name: 'Happening around now' })).toBeFocused();
+});
+
 test('a refused change says why', async ({ page }) => {
 	const late = await seed('Weed', today);
 	const other = await seed('Stake', today);
@@ -173,6 +199,7 @@ test('a refused change says why', async ({ page }) => {
 
 	await page.getByRole('button', { name: 'More for Stake' }).click();
 	await page.getByRole('menuitem', { name: 'Reschedule' }).click();
+	await expect(row(page, 'Stake').getByLabel('Start')).toBeFocused();
 	await sql`update task set status = 'skipped' where id = ${other}`;
 	await row(page, 'Stake').getByRole('button', { name: 'Reschedule' }).click();
 	await expect(page.getByRole('alert')).toHaveText('That task is already skipped.');

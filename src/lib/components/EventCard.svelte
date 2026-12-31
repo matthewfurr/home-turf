@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { tick } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -9,7 +10,7 @@
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import { isOneDay } from '#lib/tasks/anchor.ts';
-	import { areaLooks } from '#lib/tasks/area-looks.ts';
+	import { eventLooks } from '#lib/tasks/area-looks.ts';
 
 	type Props = {
 		event: YardEvent;
@@ -19,17 +20,18 @@
 		action: (name: 'confirm' | 'unconfirm') => string;
 		/** Why the server refused the last change to this event, and what was sent if a date was typed. */
 		problem?: { message: string; field: string; date?: string; edge?: string };
+		/** Says everything in words, for a card that is not one of a list. */
+		full?: boolean;
+		/** The card is gone after a change to its event, along with the keyboard's place in it. */
+		onleft?: () => void;
 	};
 
-	let { event, today, areas, action, problem }: Props = $props();
+	let { event, today, areas, action, problem, full = false, onleft }: Props = $props();
 
 	const id = $props.id();
 	const area = $derived(areas.find((a) => a.id === event.subjectId));
 
-	const art = $derived.by(() => {
-		if (event.kind !== 'custom') return '/art/event-frost.svg';
-		return area ? areaLooks[area.kind].art : '/art/event-flag.svg';
-	});
+	const { art } = $derived(eventLooks(event, area));
 
 	// A one-day event happens whole. A span starts, and later finishes.
 	const edges = $derived(
@@ -51,6 +53,8 @@
 	const confirm: SubmitFunction = () => {
 		return async ({ result, update }) => {
 			await update({ reset: false, navigate: false, refreshAll: true });
+			await tick();
+			if (!card) onleft?.();
 			if (result.type !== 'success') return;
 			anotherDate?.removeAttribute('open');
 			// The button that was pressed is gone.
@@ -72,7 +76,7 @@
 				{event.title}
 			</h3>
 			<p class="mt-0.5 text-sm text-pretty wrap-anywhere text-ink-soft">
-				{#if area}<span class="block">{area.name}</span>{/if}
+				{#if area || full}<span class="block">{area?.name ?? 'Whole yard'}</span>{/if}
 				Expected {formatDateRange(event.expectedStart, event.expectedEnd, today)}
 			</p>
 		</div>
@@ -100,6 +104,16 @@
 				</li>
 			{/each}
 		</ul>
+	{/if}
+
+	{#if full && unconfirmed.length}
+		<p class="mt-2 text-sm text-ink-soft">
+			{#if !confirmed.length}
+				Nothing confirmed yet.
+			{:else}
+				{unconfirmed[0].edge === 'start' ? 'Start' : 'Finish'} not confirmed yet.
+			{/if}
+		</p>
 	{/if}
 
 	{#if problem}

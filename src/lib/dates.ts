@@ -51,6 +51,31 @@ export function formatDate(d: PlainDate, today: PlainDate): string {
 	return format.format(toUtcMidnight(d));
 }
 
+const longDate = new Intl.DateTimeFormat('en-US', {
+	weekday: 'long',
+	month: 'long',
+	day: 'numeric',
+	timeZone: 'UTC'
+});
+const longDateWithYear = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' });
+
+/** 'Sunday, March 14', or 'Tuesday, March 14, 2028' when that is not the year it is now. */
+export function formatLongDate(d: PlainDate, today: PlainDate): string {
+	const format = d.slice(0, 4) === today.slice(0, 4) ? longDate : longDateWithYear;
+	return format.format(toUtcMidnight(d));
+}
+
+const monthAndYear = new Intl.DateTimeFormat('en-US', {
+	month: 'long',
+	year: 'numeric',
+	timeZone: 'UTC'
+});
+
+/** 'March 2027', from 'YYYY-MM'. */
+export function formatMonth(month: string): string {
+	return monthAndYear.format(toUtcMidnight(`${month}-01`));
+}
+
 /** 'Mar 14 to Mar 20', or the one date when both are the same. A year they share is given once. */
 export function formatDateRange(start: PlainDate, end: PlainDate, today: PlainDate): string {
 	if (start === end) return formatDate(start, today);

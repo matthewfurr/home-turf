@@ -9,15 +9,15 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
-	import { formatDate, type PlainDate } from '#lib/dates.ts';
+	import type { PlainDate } from '#lib/dates.ts';
+	import type { TaskPanel } from '#lib/page-address.ts';
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { Task } from '#lib/server/services/tasks.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
-	import { dueText, isOverdue } from '#lib/tasks/due-text.ts';
+	import { isOverdue, statusText } from '#lib/tasks/due-text.ts';
 	import TaskForm from './TaskForm.svelte';
 
-	type Panel = 'edit' | 'reschedule' | 'delete';
 	type Props = {
 		task: Task;
 		today: PlainDate;
@@ -25,12 +25,12 @@
 		/** Where a form of this name posts to. */
 		action: (
 			name: 'complete' | 'skip' | 'reopen' | 'update' | 'reschedule' | 'delete',
-			open?: Panel
+			open?: TaskPanel
 		) => string;
 		/** The address of the page with one of this task's forms open, or with none. */
-		href: (open?: Panel) => string;
+		href: (open?: TaskPanel) => string;
 		/** The form that is open. */
-		open?: Panel;
+		open?: TaskPanel;
 		/** What the server refused in it. */
 		refused?: { values?: Record<string, string>; fields?: Record<string, string> };
 		/** The task has been marked, and may have left the list along with the keyboard's place in it. */
@@ -41,7 +41,7 @@
 
 	const id = $props.id();
 	const area = $derived(areas.find((a) => a.id === task.areaId));
-	const due = $derived(dueText(task, today));
+	const due = $derived(statusText(task, today));
 	const overdue = $derived(task.status === 'todo' && isOverdue(task, today));
 
 	let skipForm = $state<HTMLFormElement>();
@@ -91,12 +91,8 @@
 						<span class="truncate">{area.name}</span>
 					</li>
 				{/if}
-				{#if task.status === 'skipped'}
-					<li>Skipped</li>
-				{:else if task.completedOn}
-					<li>
-						Done {task.completedOn === today ? 'today' : formatDate(task.completedOn, today)}
-					</li>
+				{#if task.status !== 'todo'}
+					<li>{due}</li>
 				{:else if overdue}
 					<li class="flex items-center gap-1 font-bold text-danger-edge">
 						<ClockAlertIcon class="size-3.5" strokeWidth={2.5} aria-hidden="true" />

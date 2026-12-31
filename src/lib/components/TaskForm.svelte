@@ -13,6 +13,7 @@
 	import type { Task } from '#lib/server/services/tasks.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
 	import { dueWindow, edgeDate } from '#lib/tasks/anchor.ts';
+	import { choiceClass, selectClass } from './form-classes';
 
 	type Props = {
 		today: PlainDate;
@@ -47,43 +48,36 @@
 
 	const id = $props.id();
 
-	// The fields keep what is typed in them, whatever is loaded again around them.
-	const start = untrack(() => ({
-		title: task?.title ?? '',
-		notes: task?.notes ?? '',
-		areaId: task?.areaId ?? '',
-		dueStart: today,
-		dueEnd: addDays(today, 6),
-		eventId: '',
-		edge: 'end',
-		offsetDays: '0',
-		windowDays: '7',
-		when: 'dates',
-		...values
-	}));
-	let eventId = $state(start.eventId);
-	let edge = $state(start.edge);
-	let offsetDays = $state<string | number>(start.offsetDays);
-	let windowDays = $state<string | number>(start.windowDays);
+	// The fields keep what is typed in them, whatever is loaded again or refused around them.
+	const fields = $state(
+		untrack(() => ({
+			title: task?.title ?? '',
+			notes: task?.notes ?? '',
+			areaId: task?.areaId ?? '',
+			dueStart: today,
+			dueEnd: addDays(today, 6),
+			eventId: '',
+			edge: 'end',
+			offsetDays: '0',
+			windowDays: '7',
+			when: 'dates',
+			...values
+		}))
+	);
 
 	// An archived area takes no new tasks, but a task that has one can keep it.
 	const areaChoices = $derived(areas.filter((a) => !a.archivedAt || a.id === task?.areaId));
 
-	const event = $derived(events.find((e) => e.id === eventId));
+	const event = $derived(events.find((e) => e.id === fields.eventId));
 	const due = $derived.by(() => {
 		const anchor = anchorForm.safeParse({
-			eventId,
-			edge,
-			offsetDays: String(offsetDays),
-			windowDays: String(windowDays)
+			eventId: fields.eventId,
+			edge: fields.edge,
+			offsetDays: String(fields.offsetDays),
+			windowDays: String(fields.windowDays)
 		});
 		return event && anchor.success ? dueWindow(event, anchor.data) : undefined;
 	});
-
-	const selectClass =
-		'h-11 w-full min-w-0 rounded-md border-2 border-input bg-white px-2.5 text-base focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive md:h-9 md:text-sm';
-	const choiceClass =
-		'flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md border-2 border-transparent px-3 font-display font-bold has-checked:border-ink has-checked:bg-plain has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring md:min-h-9';
 
 	function eventDates(e: YardEvent) {
 		return formatDateRange(edgeDate(e, 'start'), edgeDate(e, 'end'), today);
@@ -108,7 +102,15 @@
 	{#if errors[name]}<Field.Error id="{id}-{name}-error">{errors[name]}</Field.Error>{/if}
 {/snippet}
 
-<form method="POST" {action} novalidate {@attach enhance(submitInPlace)} {@attach focusFirst}>
+<!-- Its columns follow the room it is given: a page's width, or a side panel's. -->
+<form
+	method="POST"
+	{action}
+	novalidate
+	class="@container"
+	{@attach enhance(submitInPlace)}
+	{@attach focusFirst}
+>
 	{#if task}<input type="hidden" name="id" value={task.id} />{/if}
 	{#if preview}
 		<noscript>
@@ -120,14 +122,14 @@
 		<p role="alert" class="mb-4 font-bold text-destructive">{errors.form}</p>
 	{/if}
 
-	<div class={['grid gap-x-10 gap-y-6', !task && 'xl:grid-cols-2']}>
+	<div class={['grid gap-x-10 gap-y-6', !task && '@3xl:grid-cols-2']}>
 		<div class="flex min-w-0 flex-col gap-4">
 			<Field.Field data-invalid={errors.title ? true : undefined}>
 				<Field.Label for="{id}-title">Title</Field.Label>
 				<Input
 					id="{id}-title"
 					name="title"
-					value={start.title}
+					bind:value={fields.title}
 					required
 					maxlength={120}
 					autocomplete="off"
@@ -142,7 +144,7 @@
 				<select
 					id="{id}-area"
 					name="areaId"
-					value={start.areaId}
+					bind:value={fields.areaId}
 					class={selectClass}
 					{...invalid('areaId')}
 				>
@@ -159,7 +161,7 @@
 				<Textarea
 					id="{id}-notes"
 					name="notes"
-					value={start.notes}
+					bind:value={fields.notes}
 					class="min-h-24"
 					{...invalid('notes')}
 				/>
@@ -177,7 +179,7 @@
 							type="radio"
 							name="when"
 							value="dates"
-							checked={start.when !== 'event'}
+							checked={fields.when !== 'event'}
 							class="size-4 outline-none"
 						/>
 						On dates
@@ -187,7 +189,7 @@
 							type="radio"
 							name="when"
 							value="event"
-							checked={start.when === 'event'}
+							checked={fields.when === 'event'}
 							class="size-4 outline-none"
 						/>
 						After an event
@@ -202,7 +204,7 @@
 							id="{id}-start"
 							type="date"
 							name="dueStart"
-							value={start.dueStart}
+							bind:value={fields.dueStart}
 							{...invalid('dueStart')}
 						/>
 						{@render problem('dueStart')}
@@ -213,7 +215,7 @@
 							id="{id}-end"
 							type="date"
 							name="dueEnd"
-							value={start.dueEnd}
+							bind:value={fields.dueEnd}
 							{...invalid('dueEnd')}
 						/>
 						{@render problem('dueEnd')}
@@ -226,7 +228,7 @@
 						<select
 							id="{id}-event"
 							name="eventId"
-							bind:value={eventId}
+							bind:value={fields.eventId}
 							class={selectClass}
 							{...invalid('eventId')}
 						>
@@ -243,7 +245,7 @@
 						<select
 							id="{id}-edge"
 							name="edge"
-							bind:value={edge}
+							bind:value={fields.edge}
 							class={selectClass}
 							{...invalid('edge')}
 						>
@@ -261,7 +263,7 @@
 								type="number"
 								name="offsetDays"
 								step="1"
-								bind:value={offsetDays}
+								bind:value={fields.offsetDays}
 								{...invalid('offsetDays', `${id}-offset-hint`)}
 							/>
 							<Field.Description id="{id}-offset-hint">
@@ -277,7 +279,7 @@
 								name="windowDays"
 								min="1"
 								step="1"
-								bind:value={windowDays}
+								bind:value={fields.windowDays}
 								{...invalid('windowDays')}
 							/>
 							{@render problem('windowDays')}

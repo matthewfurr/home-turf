@@ -41,6 +41,9 @@
 	--color-area-beds: #e9a35b;
 	--color-area-plants: #f58fb0;
 
+	/* The frost dates, after the frost on their drawing. */
+	--color-frost: #b9e2f0;
+
 	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--font-display: 'Gabarito Variable', ui-rounded, ui-sans-serif, system-ui, sans-serif;
 }

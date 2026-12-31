@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, count, eq, gte, lte } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
 import { completion, taskFilter, taskInput, taskPatch, taskWindow } from '../../schemas/tasks';
 import { dueWindow, type Anchor } from '../../tasks/anchor';
@@ -298,6 +298,15 @@ export async function listTasks(
 		)
 		.orderBy(asc(task.dueStart), asc(task.dueEnd), asc(task.createdAt), asc(task.id));
 	return rows.map(toTask);
+}
+
+/** How many tasks follow an event, whatever their status. */
+export async function countAnchoredTasks(ctx: Ctx, eventId: string): Promise<number> {
+	const [row] = await ctx.db
+		.select({ tasks: count() })
+		.from(task)
+		.where(eq(task.anchorEventId, eventId));
+	return row.tasks;
 }
 
 /**

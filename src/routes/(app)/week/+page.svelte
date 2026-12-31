@@ -9,10 +9,11 @@
 	import ToolWindow from '#lib/components/shell/ToolWindow.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { formatDateRange } from '#lib/dates.ts';
+	import type { TaskPanel } from '#lib/page-address.ts';
 	import { tools } from '#lib/shell/tools.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
 	import { isOverdue } from '#lib/tasks/due-text.ts';
-	import { readAddress, weekAction, weekHref, type TaskPanel, type WeekAddress } from './address';
+	import { readAddress, weekAction, weekHref, type WeekAddress } from './address';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -70,6 +71,7 @@
 	});
 
 	let heading = $state<HTMLElement>();
+	let eventsHeading = $state<HTMLElement>();
 	const focusHeading = () => heading?.focus({ preventScroll: true });
 
 	function bringIntoView(node: HTMLElement) {
@@ -267,7 +269,12 @@
 				</section>
 
 				<section aria-labelledby="events-heading" class="xl:w-76 xl:shrink-0">
-					<h2 id="events-heading" class="mb-3 font-display text-lg font-extrabold xl:mt-1">
+					<h2
+						bind:this={eventsHeading}
+						id="events-heading"
+						tabindex="-1"
+						class="mb-3 rounded-sm font-display text-lg font-extrabold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring xl:mt-1"
+					>
 						Happening around now
 					</h2>
 					{#if data.events.length}
@@ -279,6 +286,7 @@
 									areas={data.areas}
 									action={(name: string) => weekAction(name, here)}
 									problem={form?.problem?.event === event.id ? form.problem : undefined}
+									onleft={() => eventsHeading?.focus()}
 								/>
 							{/each}
 						</div>

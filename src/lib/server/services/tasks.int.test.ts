@@ -18,6 +18,7 @@ import {
 import { listLog } from './log';
 import {
 	completeTask,
+	countAnchoredTasks,
 	createTask,
 	deleteTask,
 	getTask,
@@ -228,6 +229,16 @@ describe('anchored tasks', () => {
 		await deleteEvent(t.ctx(), bloom.id);
 		expect(await getTask(t.ctx(), trim.id)).toEqual({ ...trim, anchor: null });
 		await expect(getEvent(t.ctx(), bloom.id)).rejects.toMatchObject({ code: 'not_found' });
+	});
+
+	test('are counted for their event, whatever their status', async () => {
+		expect(await countAnchoredTasks(t.ctx(), bloom.id)).toBe(0);
+		await trimCamellia();
+		await completeTask(t.ctx(), (await trimCamellia()).id);
+		await createTask(t.ctx(), mow);
+		expect(await countAnchoredTasks(t.ctx(), bloom.id)).toBe(2);
+		await deleteEvent(t.ctx(), bloom.id);
+		expect(await countAnchoredTasks(t.ctx(), bloom.id)).toBe(0);
 	});
 
 	describe('when a task cannot be moved', () => {

@@ -4,6 +4,8 @@ import {
 	diffDays,
 	formatDate,
 	formatDateRange,
+	formatLongDate,
+	formatMonth,
 	monthDayInYear,
 	todayInZone
 } from './dates';
@@ -86,4 +88,13 @@ describe('formatDateRange', () => {
 	test('gives a single day once', () => {
 		expect(formatDateRange('2027-03-14', '2027-03-14', '2027-03-01')).toBe('Mar 14');
 	});
+});
+
+test('formatLongDate names the day of the week, and the year when it is not this one', () => {
+	expect(formatLongDate('2027-01-04', '2027-06-01')).toBe('Monday, January 4');
+	expect(formatLongDate('2027-01-04', '2026-12-31')).toBe('Monday, January 4, 2027');
+});
+
+test('formatMonth is the month and its year', () => {
+	expect(formatMonth('2027-01')).toBe('January 2027');
 });

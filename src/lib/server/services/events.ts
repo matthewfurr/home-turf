@@ -8,7 +8,7 @@ import {
 	eventRange,
 	unconfirmation
 } from '../../schemas/events';
-import { isOneDay } from '../../tasks/anchor';
+import { isFrostDate, isOneDay } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { area, event, task } from '../db/schema';
 import { checkInput } from '../forms';
@@ -173,7 +173,7 @@ export async function updateEvent(
 			next.subjectType !== current.subjectType || next.subjectId !== current.subjectId;
 		const fixed = ['title', 'expectedStart', 'expectedEnd'] as const;
 		if (
-			current.kind !== 'custom' &&
+			isFrostDate(current) &&
 			(subjectChanged || fixed.some((field) => next[field] !== current[field]))
 		) {
 			throw invalid('form', 'A frost date comes from the yard profile. Only confirm it here.');
@@ -232,7 +232,7 @@ export async function deleteEvent(ctx: Ctx, id: string): Promise<void> {
 		// Held, so that no task can start following it while it goes.
 		const [current] = await tx.select().from(event).where(eq(event.id, id)).for('update');
 		if (!current) throw eventNotFound();
-		if (current.kind !== 'custom') throw invalid('form', 'A frost date cannot be deleted.');
+		if (isFrostDate(current)) throw invalid('form', 'A frost date cannot be deleted.');
 		await tx
 			.update(task)
 			.set({

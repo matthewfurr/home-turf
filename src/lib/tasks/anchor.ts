@@ -14,6 +14,11 @@ export function isOneDay(e: Pick<YardEvent, 'expectedStart' | 'expectedEnd'>): b
 	return e.expectedStart === e.expectedEnd;
 }
 
+/** Whether an event is one of the frost dates, which belong to the yard profile and change there. */
+export function isFrostDate(e: Pick<YardEvent, 'kind'>): boolean {
+	return e.kind !== 'custom';
+}
+
 /** The date of an event's edge: what happened if that is confirmed, what was expected if not. */
 export function edgeDate(
 	e: Pick<YardEvent, 'expectedStart' | 'expectedEnd' | 'actualStart' | 'actualEnd'>,
