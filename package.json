@@ -20,10 +20,8 @@
 		"test:unit": "vitest run --project unit",
 		"test:integration": "vitest run --project integration",
 		"test:e2e": "playwright install chromium && playwright test",
-		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
-		"db:studio": "drizzle-kit studio",
 		"data:validate": "echo 'No data files to validate yet'"
 	},
 	"devDependencies": {

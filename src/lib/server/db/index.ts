@@ -1,10 +1,12 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
+import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
-import { DATABASE_URL } from '$app/env/private';
 
-if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
+// Read from process.env, not $env: command-line scripts import this outside SvelteKit.
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error('DATABASE_URL is not set');
 
-const client = postgres(DATABASE_URL);
+export type Db = PostgresJsDatabase<typeof schema>;
 
-export const db = drizzle(client, { schema });
+// Postgres notices ("relation already exists, skipping") are not worth logging.
+export const db: Db = drizzle(postgres(url, { onnotice: () => {} }), { schema });

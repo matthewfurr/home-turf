@@ -1,0 +1,1 @@
+-- No tables yet. This empty first migration gives the migrator a journal to read.
