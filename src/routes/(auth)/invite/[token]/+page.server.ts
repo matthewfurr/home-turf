@@ -7,9 +7,12 @@ import { parseForm } from '#lib/server/forms.ts';
 import { acceptInvite, findOpenInvite } from '#lib/server/services/accounts.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params }) => ({
-	open: await findOpenInvite(db, params.token, new Date())
-});
+export const load: PageServerLoad = async ({ params, setHeaders }) => {
+	// The address is the way in, so it is not passed to other sites. Not 'no-referrer', which makes
+	// browsers post the form with `Origin: null`, and SvelteKit refuses that.
+	setHeaders({ 'referrer-policy': 'same-origin' });
+	return { open: await findOpenInvite(db, params.token, new Date()) };
+};
 
 export const actions: Actions = {
 	default: async ({ request, params }) => {

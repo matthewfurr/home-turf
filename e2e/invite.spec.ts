@@ -33,7 +33,9 @@ test('the owner invites someone, who joins as a member, and later removes them',
 
 	const context = await browser.newContext({ storageState: signedOut });
 	const member = await context.newPage();
-	await member.goto(link);
+	const invitePage = await member.goto(link);
+	// The address is the way in, so it must not travel to other sites as a referrer.
+	expect(invitePage?.headers()['referrer-policy']).toBe('same-origin');
 	await expectAccessible(member);
 	await member.getByLabel('Name').fill(jo.name);
 	await member.getByLabel('Email').fill(jo.email);

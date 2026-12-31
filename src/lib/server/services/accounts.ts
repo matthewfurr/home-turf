@@ -131,7 +131,10 @@ export async function acceptInvite(
 			.for('update');
 		if (!open) throw inviteNotFound();
 
-		if ((await tx.$count(user, eq(user.email, account.email.toLowerCase()))) > 0) {
+		// Two invites accepted with one email wait for each other here, so the second sees the first.
+		const email = account.email.toLowerCase();
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${email}))`);
+		if ((await tx.$count(user, eq(user.email, email))) > 0) {
 			const message = 'An account already uses that email address.';
 			throw new AppError('conflict', message, { email: message });
 		}
@@ -149,10 +152,11 @@ export async function acceptInvite(
 	});
 }
 
-/** Everyone with an account, the owner first. */
+/** Everyone with an account, the owner first. Members do not see each other's emails. */
 export async function listMembers(
 	ctx: Ctx
 ): Promise<Array<{ id: string; name: string; email: string; role: 'owner' | 'member' }>> {
+	requireOwner(ctx);
 	return ctx.db
 		.select({ id: user.id, name: user.name, email: user.email, role: user.role })
 		.from(user)
@@ -177,8 +181,14 @@ export async function removeMember(ctx: Ctx, userId: string): Promise<void> {
 export async function resetPassword(db: Db, email: string): Promise<string> {
 	return db.transaction(async (tx) => {
 		const { internalAdapter, password } = await createAuth(tx).$context;
-		const found = await internalAdapter.findUserByEmail(email.trim().toLowerCase());
+		const found = await internalAdapter.findUserByEmail(email.trim().toLowerCase(), {
+			includeAccounts: true
+		});
 		if (!found) throw new AppError('not_found', 'No account uses that email address.');
+		// updatePassword changes nothing without one, and would not say so.
+		if (!found.accounts.some((a) => a.providerId === 'credential')) {
+			throw new AppError('not_found', 'That account has no password to reset.');
+		}
 
 		const next = randomBytes(18).toString('base64url');
 		await internalAdapter.updatePassword(found.user.id, await password.hash(next));

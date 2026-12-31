@@ -1,14 +1,33 @@
 import { DrizzleQueryError } from 'drizzle-orm';
 
-/** What names a Postgres failure. Its other parts, such as `detail`, can quote row values. */
-function describe(cause: unknown) {
-	const { code, message, table_name, constraint_name } = (cause ?? {}) as Record<string, unknown>;
-	return { code, message, table: table_name, constraint: constraint_name };
+/**
+ * What names a Postgres failure, and nothing that quotes a row: `detail` can, and so can the message
+ * of a data error (class 22). It is an Error because SvelteKit's handler follows `cause` only
+ * through errors, and would print anything else as "[object Object]".
+ */
+function safeCause(cause: unknown): Error {
+	const raw = (cause ?? {}) as Record<string, unknown>;
+	const code = typeof raw.code === 'string' ? raw.code : undefined;
+	const table = typeof raw.table_name === 'string' ? raw.table_name : undefined;
+	const constraint = typeof raw.constraint_name === 'string' ? raw.constraint_name : undefined;
+	const message =
+		typeof raw.message !== 'string'
+			? 'Query failed'
+			: code?.startsWith('22')
+				? 'Postgres refused a value'
+				: raw.message;
+
+	const names = Object.entries({ code, table, constraint })
+		.filter(([, value]) => value)
+		.map(([name, value]) => `${name} ${value}`)
+		.join(', ');
+	const error = new Error(names ? `${message} (${names})` : message);
+	return Object.assign(error, { code, table, constraint });
 }
 
 function withoutValues(error: unknown): unknown {
 	if (!(error instanceof DrizzleQueryError)) return error;
-	return new Error(`Failed query: ${error.query}`, { cause: describe(error.cause) });
+	return new Error(`Failed query: ${error.query}`, { cause: safeCause(error.cause) });
 }
 
 /**

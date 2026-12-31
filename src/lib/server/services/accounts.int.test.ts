@@ -226,6 +226,22 @@ describe('household members', () => {
 		expect(await findOpenInvite(t.db, inv.token, now())).toBe(true);
 	});
 
+	test('two invites accepted at once with one email make one account and one conflict', async () => {
+		const invites = [await createInvite(asOwner()), await createInvite(asOwner())];
+		const before = await userCount(t.db);
+		const results = await Promise.allSettled(
+			invites.map((inv) =>
+				acceptInvite(t.db, inv.token, { ...jo, email: 'same@example.com' }, now())
+			)
+		);
+		expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(results.find((r) => r.status === 'rejected')?.reason).toMatchObject({
+			code: 'conflict',
+			fields: { email: 'An account already uses that email address.' }
+		});
+		expect(await userCount(t.db)).toBe(before + 1);
+	});
+
 	test('members and API keys cannot manage accounts', async () => {
 		const member = await join('member@example.com');
 		const inv = await createInvite(asOwner());
@@ -235,6 +251,7 @@ describe('household members', () => {
 			for (const attempt of [
 				createInvite(ctx),
 				listInvites(ctx),
+				listMembers(ctx),
 				revokeInvite(ctx, inv.id),
 				removeMember(ctx, owner.id)
 			]) {
@@ -281,6 +298,19 @@ describe('household members', () => {
 		expect((await sessionOf(await signInAs(email, pw)))?.user.id).toBe(id);
 		const [stored] = await t.db.select().from(account).where(eq(account.userId, id));
 		expect(stored.password).not.toContain(pw);
+	});
+
+	test('reset refuses an account that has no password, and leaves its sessions alone', async () => {
+		const member = await join('nopassword@example.com');
+		const headers = await signInAs('nopassword@example.com', jo.password);
+		await t.db.delete(account).where(eq(account.userId, member.id));
+
+		await expect(resetPassword(t.db, 'nopassword@example.com')).rejects.toMatchObject({
+			code: 'not_found',
+			message: 'That account has no password to reset.'
+		});
+
+		expect((await sessionOf(headers))?.user.id).toBe(member.id);
 	});
 
 	test('reset for an unknown email fails', async () => {
