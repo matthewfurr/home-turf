@@ -143,6 +143,9 @@ test('repeated sign-ins are refused for a while, then work, with no JavaScript',
 	});
 	expect(endpoint.status()).toBe(429);
 
+	// This uses up the sign-in budget: the limit allows three attempts in ten seconds, and the specs
+	// share one client address. Do not add another sign-in before this test; it would not get the
+	// refusals in the order it expects.
 	await signIn(page);
 	const res = await context.request.post('/logout', { form: {}, headers: formHeaders });
 	expect(res.url()).toMatch(/\/login$/);

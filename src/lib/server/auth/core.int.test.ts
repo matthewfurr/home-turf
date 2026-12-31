@@ -54,6 +54,20 @@ describe('configuration', () => {
 		vi.stubEnv(name, value);
 		expect(() => createAuth(t.db)).toThrow(message);
 	});
+
+	const developmentSecret = 'development-only-secret-never-use-in-production';
+
+	test('refuses the public development secret on an https origin', () => {
+		vi.stubEnv('BETTER_AUTH_SECRET', developmentSecret);
+		vi.stubEnv('ORIGIN', 'https://turf.example.com');
+		expect(() => createAuth(t.db)).toThrow('BETTER_AUTH_SECRET is the public development secret');
+	});
+
+	test('allows the development secret on an http origin', () => {
+		vi.stubEnv('BETTER_AUTH_SECRET', developmentSecret);
+		vi.stubEnv('ORIGIN', 'http://localhost:5173');
+		expect(() => createAuth(t.db)).not.toThrow();
+	});
 });
 
 describe('session cookies', () => {
@@ -62,6 +76,7 @@ describe('session cookies', () => {
 		['http://localhost:5173', false]
 	])('for %s are HttpOnly, SameSite=Lax and Secure: %s', async (origin, secure) => {
 		vi.stubEnv('ORIGIN', origin);
+		vi.stubEnv('BETTER_AUTH_SECRET', 'a-secret-of-this-test-only-0123456789');
 		const res = await post(createAuth(t.db), '/sign-in/email', sam);
 		expect(res.status).toBe(200);
 		const cookie = res.headers.getSetCookie().find((c) => c.includes('session_token='));

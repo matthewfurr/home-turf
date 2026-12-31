@@ -1,8 +1,14 @@
 import { DrizzleQueryError } from 'drizzle-orm';
 
+/** What names a Postgres failure. Its other parts, such as `detail`, can quote row values. */
+function describe(cause: unknown) {
+	const { code, message, table_name, constraint_name } = (cause ?? {}) as Record<string, unknown>;
+	return { code, message, table: table_name, constraint: constraint_name };
+}
+
 function withoutValues(error: unknown): unknown {
 	if (!(error instanceof DrizzleQueryError)) return error;
-	return new Error(`Failed query: ${error.query}`, { cause: error.cause });
+	return new Error(`Failed query: ${error.query}`, { cause: describe(error.cause) });
 }
 
 /**

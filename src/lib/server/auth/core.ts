@@ -7,13 +7,15 @@ import { hideQueryValues } from './query-errors';
 import { isSignupAllowed } from './signup-gate';
 
 const MIN_SECRET_LENGTH = 32;
+/** The one in devenv.nix. It is in the repository, so it protects nothing. */
+const DEVELOPMENT_SECRET = 'development-only-secret-never-use-in-production';
 
 /**
  * The whole Better Auth configuration, free of SvelteKit so command-line scripts can use it.
  * Services call it directly, with a transaction if they need one; pages and hooks use `getAuth`,
  * which adds the plugin that writes cookies.
  *
- * Throws if the secret or origin is missing, so a badly configured server stops at startup.
+ * Throws if the secret or origin is missing or unsafe, so a badly configured server stops at startup.
  */
 export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
 	const baseURL = process.env.ORIGIN;
@@ -23,6 +25,12 @@ export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
 	if (!secret) throw new Error('BETTER_AUTH_SECRET is not set');
 	if (secret.length < MIN_SECRET_LENGTH) {
 		throw new Error(`BETTER_AUTH_SECRET must be at least ${MIN_SECRET_LENGTH} characters long`);
+	}
+
+	if (secret === DEVELOPMENT_SECRET && new URL(baseURL).protocol === 'https:') {
+		throw new Error(
+			'BETTER_AUTH_SECRET is the public development secret. Set your own: openssl rand -base64 32'
+		);
 	}
 
 	const adapter = drizzleAdapter(db, { provider: 'pg' });

@@ -1,0 +1,8 @@
+import type { LayoutServerLoad } from './$types';
+
+/** The settings pages that exist and that this user may open, in menu order. */
+export const load: LayoutServerLoad = ({ locals }) => {
+	const isOwner = locals.actor?.type === 'user' && locals.actor.role === 'owner';
+	const accounts = { label: 'Accounts', route: '/(app)/settings/accounts' as const };
+	return { settingsPages: isOwner ? [accounts] : [] };
+};

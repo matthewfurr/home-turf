@@ -7,7 +7,7 @@ import { setClientAddress } from '#lib/server/auth/client-address.ts';
 import type { Actor } from '#lib/server/context.ts';
 import { db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
-import { userCount } from '#lib/server/services/accounts.ts';
+import { anyUser } from '#lib/server/services/accounts.ts';
 
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -43,13 +43,17 @@ async function readActor(headers: Headers): Promise<Actor | null> {
 	return { type: 'user', id, name, role };
 }
 
+// Users are never all deleted (the owner cannot be removed), so once seen there is no need to ask.
+let seenUser = false;
+
 /** Where a request has to go instead, if it may not have the route it asked for. */
 async function guard(routeId: string | null, actor: Actor | null): Promise<string | undefined> {
 	const isSetup = routeId === '/(auth)/setup';
 	const isLogin = routeId === '/(auth)/login';
 
 	if (actor) return isSetup || isLogin ? '/week' : undefined;
-	if ((await userCount(db)) === 0) return isSetup ? undefined : '/setup';
+	seenUser ||= await anyUser(db);
+	if (!seenUser) return isSetup ? undefined : '/setup';
 	if (isSetup) return '/login';
 
 	// Routes are closed unless they are in (auth). An address with no route gets its 404.
