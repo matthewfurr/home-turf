@@ -1,1 +1,88 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn-svelte/tailwind.css';
+@import '@fontsource-variable/gabarito';
+
+/* Home Turf is light only. Nothing sets .dark, so `dark:` classes that arrive
+   with a newly added shadcn-svelte component stay inert. */
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+	/* Drawing and text */
+	--color-ink: #2b2118;
+	--color-ink-soft: #5d5548;
+
+	/* Surfaces: near-white with a hint of warmth. Tan is for small accents only. */
+	--color-panel: #fdfcfa;
+	--color-panel-bar: #f8f6f1;
+	--color-tan: #eee6d5;
+	--color-line: #dcd6ca;
+
+	/* The two tones of the mown lawn. The grass tiles are drawn in these. */
+	--color-lawn-light: #377636;
+	--color-lawn-dark: #2d6630;
+
+	/* Buttons: each face has a darker edge it stands on. */
+	--color-plain: #ffffff;
+	--color-plain-edge: #93897a;
+	--color-primary: #f6c945;
+	--color-primary-edge: #99730a;
+	--color-done: #8fd67a;
+	--color-done-edge: #3a8031;
+	--color-danger: #c8372d;
+	--color-danger-edge: #7c1a14;
+
+	/* Areas of the yard. Always paired with a label. */
+	--color-area-lawn: #8fd67a;
+	--color-area-beds: #e9a35b;
+	--color-area-plants: #f58fb0;
+
+	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-display: 'Gabarito Variable', ui-rounded, ui-sans-serif, system-ui, sans-serif;
+}
+
+/* The names shadcn-svelte components expect, pointed at the palette above. */
+@theme inline {
+	--color-background: var(--color-panel);
+	--color-foreground: var(--color-ink);
+	--color-card: var(--color-plain);
+	--color-card-foreground: var(--color-ink);
+	--color-popover: var(--color-panel);
+	--color-popover-foreground: var(--color-ink);
+	--color-primary-foreground: var(--color-ink);
+	--color-secondary: var(--color-tan);
+	--color-secondary-foreground: var(--color-ink);
+	--color-muted: var(--color-panel-bar);
+	--color-muted-foreground: var(--color-ink-soft);
+	--color-accent: var(--color-tan);
+	--color-accent-foreground: var(--color-ink);
+	--color-destructive: var(--color-danger);
+	--color-border: var(--color-line);
+	--color-input: var(--color-plain-edge);
+	--color-ring: var(--color-ink);
+
+	--radius-sm: 6px;
+	--radius-md: 8px;
+	--radius-lg: 10px;
+	--radius-xl: 12px;
+	--radius-4xl: 26px;
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring;
+	}
+	html {
+		@apply font-sans;
+		/* The lawn shows through the page, including when it is pulled past its ends. */
+		background-color: var(--color-lawn-dark);
+		accent-color: var(--color-done-edge);
+	}
+	body {
+		@apply text-foreground;
+	}
+	::selection {
+		background-color: var(--color-primary);
+		color: var(--color-ink);
+	}
+}

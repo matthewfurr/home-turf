@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<!-- sticker edge -->
+	<g fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round">
+		<rect x="6" y="10" width="49" height="48" rx="5" />
+		<path d="M17 5h4v8h-4zM40 5h4v8h-4z" />
+		<circle cx="50" cy="49.5" r="10" />
+	</g>
+	<!-- the pages underneath -->
+	<rect x="6" y="14" width="49" height="44" rx="5" fill="#d8cdb8" />
+	<path d="M9 55.7h30" fill="none" stroke="#2b2118" stroke-width="1.4" stroke-linecap="round" />
+	<!-- top page -->
+	<path d="M6 15h49v38H11a5 5 0 0 1-5-5z" fill="#fff" />
+	<path d="M51 24h4v29h-4z" fill="#ece5d7" />
+	<path d="M6 24h49v3H6z" fill="#e4dccb" />
+	<!-- header -->
+	<path d="M6 24v-9a5 5 0 0 1 5-5h39a5 5 0 0 1 5 5v9z" fill="#e2703a" />
+	<path d="M6 24v-3.5h45V10a5 5 0 0 1 4 5v9z" fill="#b84f1f" />
+	<path d="M10 16.5q0-2.7 2.7-2.7M26 13.8h9" fill="none" stroke="#ffb98f" stroke-width="1.9" stroke-linecap="round" />
+	<!-- days -->
+	<g fill="#e6decd">
+		<rect x="11" y="30" width="6.5" height="5.5" rx="1.3" />
+		<rect x="38" y="30" width="6.5" height="5.5" rx="1.3" />
+		<rect x="47" y="30" width="4.5" height="5.5" rx="1.3" />
+		<rect x="11" y="38" width="6.5" height="5.5" rx="1.3" />
+		<rect x="29" y="46" width="6.5" height="4" rx="1.3" />
+		<rect x="11" y="46" width="6.5" height="4" rx="1.3" />
+		<rect x="20" y="46" width="6.5" height="4" rx="1.3" />
+	</g>
+	<g stroke="#2b2118" stroke-width="1.6" stroke-linejoin="round">
+		<rect x="20" y="30" width="6.5" height="5.5" rx="1.3" fill="#8fd67a" />
+		<rect x="29" y="30" width="6.5" height="5.5" rx="1.3" fill="#8fd67a" />
+		<rect x="20" y="38" width="6.5" height="5.5" rx="1.3" fill="#f6c945" />
+		<rect x="29" y="38" width="6.5" height="5.5" rx="1.3" fill="#fff" />
+	</g>
+	<path d="M6 24h49M6 53h40" fill="none" stroke="#2b2118" stroke-width="2.2" />
+	<path d="M50 10H11a5 5 0 0 0-5 5v38a5 5 0 0 0 5 5h39a5 5 0 0 0 5-5V15a5 5 0 0 0-5-5z" fill="none" stroke="#2b2118" stroke-width="2.6" />
+	<!-- binding rings -->
+	<g stroke="#2b2118" stroke-width="2.2">
+		<rect x="16.2" y="4" width="5.6" height="12" rx="2.8" fill="#c3ccd0" />
+		<rect x="39.2" y="4" width="5.6" height="12" rx="2.8" fill="#c3ccd0" />
+	</g>
+	<path d="M18.2 7v4.5M41.2 7v4.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" />
+	<!-- a bloom on the date -->
+	<g transform="translate(50 49.5)">
+		<g fill="#f58fb0" stroke="#2b2118" stroke-width="2.2">
+			<circle cy="-6" r="4.6" />
+			<circle cx="5.7" cy="-1.9" r="4.6" />
+			<circle cx="3.5" cy="4.9" r="4.6" />
+			<circle cx="-3.5" cy="4.9" r="4.6" />
+			<circle cx="-5.7" cy="-1.9" r="4.6" />
+		</g>
+		<g fill="#f58fb0">
+			<circle cy="-6" r="3.5" />
+			<circle cx="5.7" cy="-1.9" r="3.5" />
+			<circle cx="3.5" cy="4.9" r="3.5" />
+			<circle cx="-3.5" cy="4.9" r="3.5" />
+			<circle cx="-5.7" cy="-1.9" r="3.5" />
+		</g>
+		<path d="M7 1q2-1 2.2-3.2M5 7.9q1.8-.6 2-2.8M-4.8 7.9q1.5.5 2.8-.5" fill="none" stroke="#d45f88" stroke-width="1.6" stroke-linecap="round" />
+		<path d="M-1.8-8.2Q-.8-9.1.6-8.9M-8-3.3q.6-1.3 1.9-1.5" fill="none" stroke="#ffd9e5" stroke-width="1.5" stroke-linecap="round" />
+		<circle r="3.7" fill="#f6c945" stroke="#2b2118" stroke-width="1.8" />
+		<path d="M-1.3-1h.01M1.1-.6h.01M-.2 1.3h.01" stroke="#99730a" stroke-width="1.3" stroke-linecap="round" />
+	</g>
+</svg>
