@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { plainDate } from './dates';
+import { webAddress } from './url';
 
 export const taskStatuses = ['todo', 'done', 'skipped'] as const;
 export const taskOrigins = ['manual', 'rule', 'ai'] as const;
@@ -44,10 +45,7 @@ export const taskInput = z
 		notes: notes.optional(),
 		areaId: areaId.optional(),
 		origin: z.enum(taskOrigins, 'Choose where this came from.').optional(),
-		sourceUrl: z
-			.url({ protocol: /^https?$/, error: 'Enter a web address starting with http or https.' })
-			.nullable()
-			.optional(),
+		sourceUrl: webAddress.nullable().optional(),
 		dueStart: plainDate.optional(),
 		dueEnd: plainDate.optional(),
 		anchor: anchor.optional()

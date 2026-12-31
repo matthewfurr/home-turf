@@ -2,7 +2,7 @@ import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseEntry, type KindRegistry } from '../catalog/kinds';
 import type { Actor } from '../context';
 import { catalogEntry, catalogOverride } from '../db/schema';
@@ -117,9 +117,29 @@ describe('loading bundled data', () => {
 		expect(await slugs()).toEqual(['alpha', 'beta']);
 	});
 
-	it('retires everything when the folder is gone', async () => {
-		const r = await load(path.join(fixtures, 'absent'));
-		expect(r).toEqual({ loaded: 0, retired: 2, flagged: 0, problems: [] });
+	it('changes nothing when the folder is not there, and says where it looked', async () => {
+		await load(v3);
+		const before = await rows();
+		const absent = path.join(fixtures, 'absent');
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			expect(await load(absent)).toEqual({ loaded: 0, retired: 1, flagged: 1, problems: [] });
+			expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(absent));
+			expect(warn.mock.calls[0][0]).toContain('not found');
+		} finally {
+			warn.mockRestore();
+		}
+		expect(await rows()).toEqual(before);
+	});
+
+	it('retires everything when the folder is there and empty', async () => {
+		const dir = await mkdtemp(path.join(tmpdir(), 'ht-data-'));
+		try {
+			expect(await load(dir)).toEqual({ loaded: 0, retired: 2, flagged: 0, problems: [] });
+			expect(await slugs()).toEqual([]);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	it('takes no notice of the order of keys', async () => {
@@ -267,6 +287,40 @@ describe('user entries', () => {
 		await expect(createUserEntry(t.ctx(), 'sample', mine)).rejects.toMatchObject({
 			code: 'not_found'
 		});
+	});
+
+	it('takes only a web address for a source link', async () => {
+		for (const url of [
+			'javascript:alert(1)',
+			'data:text/html,x',
+			'ftp://example.com/x',
+			'//example.com'
+		]) {
+			const bad = [{ title: 'T', url }];
+			await expect(
+				createUserEntry(t.ctx(), 'sample', { ...mine, sources: bad }, registry)
+			).rejects.toMatchObject({ code: 'invalid' });
+			await expect(override('alpha', 'sources', bad)).rejects.toMatchObject({ code: 'invalid' });
+		}
+		const good = [{ title: 'Camellia', url: 'https://hgic.clemson.edu/factsheet/camellia/' }];
+		const e = await createUserEntry(t.ctx(), 'sample', { ...mine, sources: good }, registry);
+		expect(e.data.sources).toEqual(good);
+		expect((await override('alpha', 'sources', good)).data.sources).toEqual(good);
+	});
+
+	it('takes no field the kind does not have', async () => {
+		await expect(
+			createUserEntry(t.ctx(), 'sample', { ...mine, notez: 'x' }, registry)
+		).rejects.toMatchObject({
+			code: 'invalid',
+			message: expect.stringContaining('notez') as string
+		});
+		await expect(override('alpha', 'notez', 'x')).rejects.toMatchObject({
+			code: 'invalid',
+			message: expect.stringContaining('notez') as string
+		});
+		expect(await get('mine')).toBeNull();
+		expect((await get('alpha'))?.overriddenFields).toEqual(['rate']);
 	});
 
 	it('cannot be overridden yet', async () => {

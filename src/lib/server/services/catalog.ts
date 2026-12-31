@@ -3,6 +3,7 @@
  * for single fields of bundled ones. Open to every actor.
  */
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { readDataDir, unstorable, type FileProblem } from '../catalog/files';
 import { kinds, type KindRegistry } from '../catalog/kinds';
@@ -88,19 +89,24 @@ function selectOverrides(db: Queries, kind: string, slug: string) {
 
 /**
  * Brings the table in line with the files, in one transaction. The counts say how things stand
- * afterwards, so loading the same files again gives the same ones.
+ * afterwards, so loading the same files again gives the same ones. With no folder at all, nothing
+ * changes: that is a wrong path or a broken install, not every entry removed.
  */
 export async function loadCatalog(
 	db: Db,
 	opts: { dir: string; registry: KindRegistry }
 ): Promise<{ loaded: number; retired: number; flagged: number; problems: FileProblem[] }> {
+	const missing = !existsSync(opts.dir);
+	if (missing) {
+		console.warn(`Data folder not found at ${opts.dir}. No reference data was loaded or retired.`);
+	}
 	const { entries, problems } = await readDataDir(opts.dir, opts.registry);
 
 	// A file that is there but cannot be used keeps its entry from being retired. A problem names
 	// such a file, or a folder that could not be read, which keeps everything in it.
 	const unread = new Set(problems.map((p) => p.file.replace(/\.ya?ml$/, '')));
 	const isUnread = (kind: string, slug: string) =>
-		unread.has('.') || unread.has(kind) || unread.has(entryKey(kind, slug));
+		missing || unread.has('.') || unread.has(kind) || unread.has(entryKey(kind, slug));
 
 	return db.transaction(async (tx) => {
 		const stored = new Map(
@@ -259,7 +265,7 @@ export async function setOverride(
 			...current.data,
 			[field]: value
 		}) as Record<string, unknown>;
-		// A schema drops what it does not know.
+		// Zod passes over a key named __proto__, even in a strict object.
 		if (!Object.hasOwn(checked, field)) {
 			throw new AppError('invalid', 'This kind of data has no such field.');
 		}

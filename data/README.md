@@ -16,7 +16,7 @@ Grass types, products, plants and crops, one YAML file each. There are no kinds 
 | `zones`   | no     | Hardiness zones it applies to, as text (`'7a'`)    |
 | `art`     | no     | A drawing in `static/art/`, named without `.svg`   |
 
-Each kind adds its own fields.
+Each kind adds its own fields. A field the kind does not have is an error, so a misspelt name is reported rather than ignored. A source `url` starts with `http` or `https`.
 
 ```yaml
 slug: example-entry

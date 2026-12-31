@@ -94,4 +94,42 @@ describe('readDataDir', () => {
 			'sample/nul.yaml'
 		]);
 	});
+
+	it('takes only a web address for a source link', async () => {
+		const refused = [
+			'javascript:alert(1)',
+			'data:text/html,x',
+			'ftp://example.com/x',
+			'//example.com'
+		];
+		const entry = (slug: string, url: string) =>
+			`slug: ${slug}\nname: A\nrate: 1\nsources:\n  - title: T\n    url: '${url}'\n`;
+		for (const [i, url] of refused.entries()) {
+			await write(`sample/bad-${i}.yaml`, entry(`bad-${i}`, url));
+		}
+		await write('sample/good.yaml', entry('good', 'https://hgic.clemson.edu/factsheet/camellia/'));
+
+		const { entries, problems } = await readDataDir(dir, registry);
+		expect(entries.map((e) => e.slug)).toEqual(['good']);
+		expect(problems.length).toBe(refused.length);
+		for (const problem of problems) expect(problem.message).toContain('sources.0.url');
+	});
+
+	it('reports a field it does not know, by name', async () => {
+		const base = 'name: A\nrate: 1\n';
+		await write('sample/typo.yaml', `slug: typo\n${base}${source.replace('sources', 'sorces')}`);
+		await write('sample/extra.yaml', `slug: extra\n${base}notez: x\n${source}`);
+		await write('sample/inner.yaml', `slug: inner\n${base}${source}    titel: x\n`);
+
+		const { entries, problems } = await readDataDir(dir, registry);
+		expect(entries).toEqual([]);
+		expect(problems.map((p) => p.file)).toEqual([
+			'sample/extra.yaml',
+			'sample/inner.yaml',
+			'sample/typo.yaml'
+		]);
+		expect(problems[0].message).toContain('notez');
+		expect(problems[1].message).toContain('titel');
+		expect(problems[2].message).toContain('sorces');
+	});
 });
