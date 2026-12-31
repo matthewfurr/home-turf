@@ -59,8 +59,15 @@ test('a new install opens on setup, which signs the owner in', async ({ page }) 
 	await expect(page.getByText('Search for your town and pick it from the list.')).toBeVisible();
 	await expectAccessible(page);
 
+	// Enter in the search box searches. It does not save.
+	await page.getByLabel('Town or ZIP code').fill('Columbia');
+	await page.getByLabel('Town or ZIP code').press('Enter');
+	await expect(page.getByText('Location data based on GeoNames')).toBeVisible();
+	await expectAccessible(page);
+
 	await completeYard(page);
 	await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible();
+	await expect(page.getByRole('banner').getByText('Zone 8b')).toBeVisible();
 	await page.goto('/setup/yard');
 	await expect(page).toHaveURL(/\/week$/);
 	await page.goto('/login');

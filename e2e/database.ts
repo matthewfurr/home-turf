@@ -3,9 +3,21 @@ if (!process.env.TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL is not se
 /** The server's own database, for creating and dropping others. */
 export const adminUrl = process.env.TEST_DATABASE_URL;
 
-/** End-to-end runs have a database of their own, on the same server as the integration tests. */
-export const databaseName = 'home_turf_e2e';
+/** End-to-end runs have databases of their own, on the same server as the integration tests. */
+export const databaseNames = {
+	/** The install that most specs share. Its yard is set up before any of them reads it. */
+	shared: 'home_turf_e2e',
+	/** An install with no yard until `yard.spec.ts`, its only user, sets one up. */
+	fresh: 'home_turf_e2e_fresh'
+};
 
-const url = new URL(adminUrl);
-url.pathname = `/${databaseName}`;
-export const databaseUrl = url.href;
+function urlOf(name: string) {
+	const url = new URL(adminUrl);
+	url.pathname = `/${name}`;
+	return url.href;
+}
+
+export const databaseUrls = {
+	shared: urlOf(databaseNames.shared),
+	fresh: urlOf(databaseNames.fresh)
+};

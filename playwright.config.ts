@@ -1,8 +1,16 @@
 import { defineConfig } from '@playwright/test';
-import { databaseUrl } from './e2e/database';
+import { databaseUrls } from './e2e/database';
 import { ownerSession } from './e2e/helpers';
 
 const origin = 'http://localhost:4173';
+const freshOrigin = 'http://localhost:4175';
+
+// The geocoding stub answers place searches, so no test reaches the internet.
+const appEnv = (databaseUrl: string, appOrigin: string) => ({
+	DATABASE_URL: databaseUrl,
+	ORIGIN: appOrigin,
+	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search'
+});
 
 export default defineConfig({
 	testDir: 'e2e',
@@ -10,7 +18,7 @@ export default defineConfig({
 	use: { baseURL: origin },
 	projects: [
 		{
-			// Creates the owner and saves the session every other spec uses, so it runs first.
+			// Creates the owner and the yard, and saves the session the `app` specs use, so it runs first.
 			name: 'setup',
 			testMatch: 'setup.spec.ts',
 			// A project's server starts after the global setup. A top-level one would start before it,
@@ -20,20 +28,30 @@ export default defineConfig({
 				{
 					command: 'pnpm run build && pnpm run preview',
 					port: 4173,
-					env: {
-						DATABASE_URL: databaseUrl,
-						ORIGIN: origin,
-						HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search'
-					}
+					env: appEnv(databaseUrls.shared, origin)
 				}
 			]
 		},
 		{
 			// Starts signed in as the owner. A spec that signs out needs a session of its own (`signIn`).
+			// The yard is shared: no spec here may change it.
 			name: 'app',
-			testIgnore: 'setup.spec.ts',
+			testIgnore: ['setup.spec.ts', 'yard.spec.ts'],
 			dependencies: ['setup'],
 			use: { storageState: ownerSession }
+		},
+		{
+			// The yard step again, the other ways through it, so on a second install of its own.
+			name: 'fresh-install',
+			testMatch: 'yard.spec.ts',
+			dependencies: ['setup'], // Whose server does the build that this one serves.
+			use: { baseURL: freshOrigin },
+			webServer: {
+				// Vite refuses a second preview of one project unless told that it is meant.
+				command: 'pnpm run preview --port 4175 --strictPort --bypass-lock',
+				port: 4175,
+				env: appEnv(databaseUrls.fresh, freshOrigin)
+			}
 		}
 	]
 });

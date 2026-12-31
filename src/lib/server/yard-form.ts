@@ -1,32 +1,24 @@
 // The form actions behind YardForm, shared by first-run setup and Settings.
 import { fail, redirect } from '@sveltejs/kit';
 import type { RequestEvent } from '@sveltejs/kit';
-import { z } from 'zod';
-import { yardInput } from '#lib/schemas/yard.ts';
+import { pickedPlace, placeQuery, yardInput } from '#lib/schemas/yard.ts';
 import { AppError, type Ctx } from './context';
 import { db } from './db/index';
 import { parseForm } from './forms';
 import { searchPlaces } from './geo/geocoding';
 import { saveYard } from './services/yard';
 
-const pickedPlace = z.object({
-	name: z.string(),
-	admin1: z.string().optional(),
-	latitude: z.number(),
-	longitude: z.number(),
-	timeZone: z.string()
-});
-
 function context({ locals }: RequestEvent): Ctx {
 	if (!locals.actor) redirect(303, '/login');
 	return { db, actor: locals.actor, now: new Date() };
 }
 
-/** What was typed, to fill the form in again. */
+/** What was typed, to fill the form in again. A body that is not a form gives nothing. */
 async function typed(event: RequestEvent): Promise<Record<string, string>> {
 	context(event);
 	const values: Record<string, string> = {};
-	for (const [name, value] of await event.request.formData()) {
+	const data = await event.request.formData().catch(() => new FormData());
+	for (const [name, value] of data) {
 		if (typeof value === 'string') values[name] = value;
 	}
 	return values;
@@ -35,11 +27,13 @@ async function typed(event: RequestEvent): Promise<Record<string, string>> {
 /** Looks up what is in the search box. Nothing is saved. */
 export async function search(event: RequestEvent) {
 	const values = await typed(event);
-	const query = values.query?.trim();
-	if (!query) return { values, searchError: 'Type a town name or ZIP code.' };
+	const query = placeQuery.safeParse(values.query);
+	if (!query.success) {
+		return fail(422, { values, searchError: 'Type a town name or ZIP code.' });
+	}
 
 	try {
-		const places = await searchPlaces(query);
+		const places = await searchPlaces(query.data);
 		delete values.manual;
 		return { values, places };
 	} catch (e) {
@@ -52,16 +46,22 @@ export async function search(event: RequestEvent) {
 /** Fills the location in from a search result. Without JavaScript, this is how one is picked. */
 export async function pick(event: RequestEvent) {
 	const { place, ...values } = await typed(event);
-	const picked = pickedPlace.parse(JSON.parse(place));
+	const picked = pickedPlace.safeParse(parseJson(place));
+	if (!picked.success) {
+		return fail(422, { values, searchError: 'That place could not be used. Search again.' });
+	}
+	const { latitude, longitude, ...rest } = picked.data;
 	return {
-		values: {
-			...values,
-			placeName: [picked.name, picked.admin1].filter(Boolean).join(', '),
-			latitude: String(picked.latitude),
-			longitude: String(picked.longitude),
-			timeZone: picked.timeZone
-		}
+		values: { ...values, ...rest, latitude: String(latitude), longitude: String(longitude) }
 	};
+}
+
+function parseJson(text: string | undefined): unknown {
+	try {
+		return JSON.parse(text ?? '');
+	} catch {
+		return undefined;
+	}
 }
 
 /** Saves the profile, or says what is wrong with it. */

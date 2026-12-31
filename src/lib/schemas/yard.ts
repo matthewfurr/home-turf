@@ -50,15 +50,38 @@ function monthDay(message: string) {
 	return z.string(message).refine(isMonthDay, message);
 }
 
+const latitude = coordinate(90, 'Enter a latitude from -90 to 90.');
+const longitude = coordinate(180, 'Enter a longitude from -180 to 180.');
+const timeZone = z
+	.string('Enter a time zone.')
+	.trim()
+	.refine(isTimeZone, 'Enter a time zone, like America/New_York.');
+const placeName = text(120, 'Enter a place name.');
+
+/** A search result sent back as the one picked. It gives the form's four location fields. */
+export const pickedPlace = z
+	.object({
+		name: placeName,
+		admin1: z.string().trim().max(120).optional(),
+		latitude,
+		longitude,
+		timeZone
+	})
+	.transform(({ name, admin1, ...rest }) => ({
+		...rest,
+		placeName: [name, admin1].filter(Boolean).join(', ')
+	}))
+	// The name and state together have to fit the field they fill.
+	.refine((place) => placeName.safeParse(place.placeName).success);
+
+export const placeQuery = text(120, 'Type a town name or ZIP code.');
+
 export const yardInput: z.ZodType<YardInput> = z.object({
 	name: text(80, 'Enter a name for your yard.'),
-	placeName: text(120, 'Enter a place name.'),
-	latitude: coordinate(90, 'Enter a latitude from -90 to 90.'),
-	longitude: coordinate(180, 'Enter a longitude from -180 to 180.'),
-	timeZone: z
-		.string('Enter a time zone.')
-		.trim()
-		.refine(isTimeZone, 'Enter a time zone, like America/New_York.'),
+	placeName,
+	latitude,
+	longitude,
+	timeZone,
 	hardinessZone: z.string('Choose a zone.').regex(/^(1[0-3]|[1-9])[ab]$/, 'Choose a zone.'),
 	lastSpringFrost: monthDay('Choose the average last spring frost date.'),
 	firstFallFrost: monthDay('Choose the average first fall frost date.')
