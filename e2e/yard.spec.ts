@@ -123,6 +123,15 @@ test('typed coordinates complete setup, even without JavaScript', async ({ brows
 	await context.close();
 });
 
+test('the new yard soon has a soil temperature', async ({ page }) => {
+	await page.context().addCookies(session);
+	// Saving the yard queued the job that fetches it, which is picked up within a few seconds.
+	await expect(async () => {
+		await page.goto('/week');
+		await expect(page.getByRole('banner')).toContainText('Soil 58°F', { timeout: 500 });
+	}).toPass({ timeout: 15_000 });
+});
+
 test('a date changed in Settings is kept', async ({ page }) => {
 	await page.context().addCookies(session);
 	await page.goto('/settings/yard');

@@ -9,4 +9,8 @@ if (!url) throw new Error('DATABASE_URL is not set');
 export type Db = PostgresJsDatabase<typeof schema>;
 
 // Postgres notices ("relation already exists, skipping") are not worth logging.
-export const db: Db = drizzle(postgres(url, { onnotice: () => {} }), { schema });
+const client = postgres(url, { onnotice: () => {} });
+export const db: Db = drizzle(client, { schema });
+
+/** Closes the pool's connections, which would otherwise keep the process running. */
+export const closeDb = () => client.end({ timeout: 5 });

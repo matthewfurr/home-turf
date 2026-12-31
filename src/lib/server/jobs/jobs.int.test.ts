@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../context';
-import { event } from '../db/schema';
+import { event, yard as yardTable } from '../db/schema';
 import { listEvents } from '../services/events';
 import { latestSoil } from '../services/soil';
 import { saveYard } from '../services/yard';
@@ -72,10 +72,16 @@ describe('runDaily', () => {
 });
 
 describe('startJobs', () => {
-	it('schedules the daily job, runs it once straight away, and stops', async () => {
-		const server = createServer((_request, response) => {
-			response.end(JSON.stringify(forecast()));
-		});
+	/** Stands in for Open-Meteo, counting what it is asked. */
+	let requests = 0;
+	let status = 200;
+	const server = createServer((_request, response) => {
+		requests++;
+		response.statusCode = status;
+		response.end(JSON.stringify(forecast()));
+	});
+
+	beforeAll(async () => {
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const { port } = server.address() as AddressInfo;
 		const [{ name }] = await t.db.execute<{ name: string }>(sql`select current_database() as name`);
@@ -83,8 +89,27 @@ describe('startJobs', () => {
 		url.pathname = `/${name}`;
 		vi.stubEnv('DATABASE_URL', url.href);
 		vi.stubEnv('HOME_TURF_FORECAST_URL', `http://127.0.0.1:${port}/v1/forecast`);
-		await t.db.delete(event);
+	});
+	afterAll(() => {
+		server.close();
+		vi.unstubAllEnvs();
+	});
 
+	const jobStates = async () => {
+		const rows = await t.db.execute<{ state: string }>(
+			sql`select state from pgboss.job where name = 'daily'`
+		);
+		return rows.map((row) => row.state);
+	};
+	/** Waits for so many runs, all of them done. */
+	const completed = (runs: number) =>
+		vi.waitFor(async () => expect(await jobStates()).toEqual(Array(runs).fill('completed')), {
+			timeout: 10_000,
+			interval: 100
+		});
+
+	it('schedules the daily job, runs it at once and when the yard moves, and stops', async () => {
+		await t.db.delete(event);
 		const jobs = await startJobs(t.db);
 		try {
 			const schedules = await t.db.execute(sql`select name, cron, timezone from pgboss.schedule`);
@@ -93,19 +118,25 @@ describe('startJobs', () => {
 				sql`select policy, retry_limit from pgboss.queue where name = 'daily'`
 			);
 			expect(queue).toEqual({ policy: 'singleton', retry_limit: 3 });
-			await vi.waitFor(
-				async () => {
-					const [job] = await t.db.execute(sql`select state from pgboss.job where name = 'daily'`);
-					expect(job?.state).toBe('completed');
-				},
-				{ timeout: 10_000, interval: 100 }
-			);
 			// The run itself: the frost events of this year and next.
+			await completed(1);
 			expect(await t.db.$count(event)).toBe(4);
+
+			// A new yard is fetched for at once, and a weather service that fails changes nothing.
+			requests = 0;
+			status = 500;
+			await t.db.delete(yardTable);
+			await saveYard(t.ctx(), yard);
+			await completed(2);
+			expect(requests).toBe(1);
 		} finally {
 			await jobs.stop();
-			server.close();
-			vi.unstubAllEnvs();
 		}
+
+		// With the jobs stopped, a move asks for nothing, quietly.
+		vi.mocked(console.error).mockClear();
+		await saveYard(t.ctx(), { ...yard, latitude: 35 });
+		expect(await jobStates()).toHaveLength(2);
+		expect(console.error).not.toHaveBeenCalled();
 	}, 30_000);
 });

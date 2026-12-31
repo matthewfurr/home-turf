@@ -5,7 +5,7 @@ import { building } from '$app/env';
 import { getAuth } from '#lib/server/auth/auth.ts';
 import { setClientAddress } from '#lib/server/auth/client-address.ts';
 import type { Actor } from '#lib/server/context.ts';
-import { db } from '#lib/server/db/index.ts';
+import { closeDb, db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
 import { startJobs } from '#lib/server/jobs/index.ts';
 import { anyUser } from '#lib/server/services/accounts.ts';
@@ -23,12 +23,15 @@ function startBackgroundJobs(): void {
 	const started = startJobs(db);
 	started.catch((error) => console.error('Background jobs did not start:', error));
 	// Emitted by the built server once it has closed, on SIGTERM or SIGINT.
-	process.once('sveltekit:shutdown', () => {
-		started.then(
-			(jobs) => jobs.stop().catch((error) => console.error('Stopping the jobs failed:', error)),
-			() => {} // Logged above.
-		);
-	});
+	process.once('sveltekit:shutdown', () => void shutDown(started));
+}
+
+/** Lets go of the database, so that the process ends. */
+async function shutDown(started: ReturnType<typeof startJobs>): Promise<void> {
+	const jobs = await started.catch(() => undefined); // Logged already.
+	await jobs?.stop().catch((error) => console.error('Stopping the jobs failed:', error));
+	// Last: a job that is finishing still needs it.
+	await closeDb().catch((error) => console.error('Closing the database failed:', error));
 }
 
 export const handle: Handle = async ({ event, resolve }) => {

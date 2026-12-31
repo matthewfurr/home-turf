@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../context';
-import { yard } from '../db/schema';
+import { soilReading, yard } from '../db/schema';
 import { setupTestDb } from '../testing/db';
 import { getYard, saveYard, yardToday } from './yard';
+import { onYardMoved } from './yard-moved';
 
 const ok = {
 	name: 'Home',
@@ -60,5 +61,89 @@ describe('the yard profile', () => {
 			code: 'invalid',
 			fields: { hardinessZone: 'Choose a zone.' }
 		});
+	});
+});
+
+describe('when the yard is put somewhere else', () => {
+	const moved = vi.fn(() => Promise.resolve());
+	const reading = () =>
+		t.db.insert(soilReading).values({
+			date: '2027-03-14',
+			depthCm: 6,
+			source: 'open-meteo',
+			meanC: 12,
+			minC: 10,
+			maxC: 14,
+			fetchedAt: new Date()
+		});
+
+	beforeEach(async () => {
+		onYardMoved(undefined);
+		await t.db.delete(yard);
+		await t.db.delete(soilReading);
+		moved.mockClear();
+		onYardMoved(moved);
+	});
+	afterAll(() => onYardMoved(undefined));
+
+	it('asks for soil readings when the yard is first saved', async () => {
+		await saveYard(t.ctx(), ok);
+		expect(moved).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps the readings, and asks for none, when the location stays', async () => {
+		await saveYard(t.ctx(), ok);
+		await reading();
+		moved.mockClear();
+		await saveYard(t.ctx(), { ...ok, name: 'Our yard', placeName: 'Home', hardinessZone: '8a' });
+		expect(moved).not.toHaveBeenCalled();
+		expect(await t.db.$count(soilReading)).toBe(1);
+	});
+
+	it.each([{ latitude: 35 }, { longitude: -80 }, { timeZone: 'America/Chicago' }])(
+		'drops the readings of the old place and asks again: %o',
+		async (change) => {
+			await saveYard(t.ctx(), ok);
+			await reading();
+			moved.mockClear();
+			await saveYard(t.ctx(), { ...ok, ...change });
+			expect(moved).toHaveBeenCalledTimes(1);
+			expect(await t.db.$count(soilReading)).toBe(0);
+		}
+	);
+
+	it('asks only once the save can be read', async () => {
+		let seen: string | undefined;
+		const read = new Promise<void>((resolve) => {
+			onYardMoved(async () => {
+				seen = (await getYard(t.ctx()))?.name;
+				resolve();
+			});
+		});
+		await saveYard(t.ctx(), ok);
+		await read;
+		expect(seen).toBe('Home');
+	});
+
+	it('asks for nothing when the save is refused', async () => {
+		await expect(saveYard(t.ctx(), { ...ok, latitude: 91 })).rejects.toMatchObject({
+			code: 'invalid'
+		});
+		expect(moved).not.toHaveBeenCalled();
+	});
+
+	it('saves without waiting for the request, and whether or not it fails', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		onYardMoved(() => new Promise(() => {}));
+		await saveYard(t.ctx(), ok);
+
+		const cause = new Error('no queue');
+		onYardMoved(() => Promise.reject(cause));
+		await saveYard(t.ctx(), { ...ok, latitude: 35 });
+		expect((await getYard(t.ctx()))?.latitude).toBe(35);
+		await vi.waitFor(() =>
+			expect(error).toHaveBeenCalledWith('Soil readings could not be asked for:', cause)
+		);
+		error.mockRestore();
 	});
 });

@@ -4,6 +4,7 @@ import type { Db } from '../db/index';
 import { ensureYardEvents } from '../services/events';
 import { refreshSoil } from '../services/soil';
 import { yardToday } from '../services/yard';
+import { onYardMoved } from '../services/yard-moved';
 
 const daily = 'daily';
 
@@ -25,15 +26,18 @@ export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> 
 }
 
 /**
- * Starts the background jobs: `runDaily` at 05:15 UTC every day, and once now. Returns as soon as
- * they are set up, without waiting for that run.
+ * Starts the background jobs: `runDaily` at 05:15 UTC every day, once now, and again when the yard
+ * moves. Returns as soon as they are set up, without waiting for a run.
  */
 export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 	// pg-boss keeps a pool of its own, on the database the app uses, in a schema of its own.
 	const boss = new PgBoss({ connectionString: process.env.DATABASE_URL, max: 3 });
 	// Without a listener, an error event would end the process.
 	boss.on('error', (error) => console.error('Background jobs:', error));
-	const stop = () => boss.stop({ timeout: 10_000 });
+	const stop = () => {
+		onYardMoved(undefined);
+		return boss.stop({ timeout: 10_000 });
+	};
 
 	try {
 		await boss.start();
@@ -48,7 +52,9 @@ export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 			}
 		});
 		await boss.schedule(daily, '15 5 * * *', null, { tz: 'UTC' });
-		// So that readings do not wait for the next morning.
+		// So that a new yard, or a moved one, does not wait for the next morning. Registered before
+		// the first run is sent, so a yard saved while starting is seen by one or the other.
+		onYardMoved(() => boss.send(daily));
 		await boss.send(daily);
 	} catch (error) {
 		await stop();

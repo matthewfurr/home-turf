@@ -2,19 +2,30 @@ import { eq } from 'drizzle-orm';
 import { yardInput, type Yard, type YardInput } from '#lib/schemas/yard.ts';
 import { todayInZone, type PlainDate } from '#lib/dates.ts';
 import type { Ctx } from '../context';
-import { yard } from '../db/schema';
+import { soilReading, yard } from '../db/schema';
 import { checkInput } from '../forms';
 import { ensureYardEvents } from './events';
+import { yardMoved } from './yard-moved';
 
 export async function getYard(ctx: Ctx): Promise<Yard | null> {
 	const [row] = await ctx.db.select().from(yard).where(eq(yard.id, 1));
 	return row ? toYard(row) : null;
 }
 
-/** Creates the yard profile, or replaces it. Anyone in the household may. */
+/**
+ * Creates the yard profile, or replaces it. Anyone in the household may. A yard that is new, or has
+ * moved, drops the soil readings of the old place and asks for its own, without waiting for them.
+ */
 export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 	const values = { ...checkInput(yardInput, input), updatedAt: ctx.now };
-	return ctx.db.transaction(async (tx) => {
+	const { saved, moved } = await ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const before = await getYard(inTx);
+		const moved =
+			before?.latitude !== values.latitude ||
+			before.longitude !== values.longitude ||
+			before.timeZone !== values.timeZone;
+		if (moved) await tx.delete(soilReading);
 		const [row] = await tx
 			.insert(yard)
 			.values({ id: 1, ...values })
@@ -22,12 +33,14 @@ export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 			.returning();
 		const saved = toYard(row);
 		// The frost events of this year and next follow the profile.
-		const inTx = { ...ctx, db: tx };
 		const year = Number((await yardToday(inTx, saved)).slice(0, 4));
 		await ensureYardEvents(inTx, year);
 		await ensureYardEvents(inTx, year + 1);
-		return saved;
+		return { saved, moved };
 	});
+	// After the commit, so that whoever hears it reads the new place.
+	if (moved) yardMoved();
+	return saved;
 }
 
 /**
