@@ -1,5 +1,8 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { signIn } from './helpers';
+
+test.beforeEach(({ page }) => signIn(page));
 
 test('desktop shows launcher beside the window', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
@@ -32,8 +35,15 @@ test('the root address opens this week', async ({ page }) => {
 	await expect(page).toHaveURL(/\/week$/);
 });
 
-test('no accessibility violations', async ({ page }) => {
-	await page.goto('/week');
-	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-	expect(results.violations).toEqual([]);
-});
+for (const { path, width, height } of [
+	{ path: '/week', width: 1280, height: 800 },
+	{ path: '/week', width: 375, height: 812 },
+	{ path: '/home', width: 375, height: 812 }
+]) {
+	test(`no accessibility violations at ${path}, ${width}px wide`, async ({ page }) => {
+		await page.setViewportSize({ width, height });
+		await page.goto(path);
+		const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+		expect(results.violations).toEqual([]);
+	});
+}

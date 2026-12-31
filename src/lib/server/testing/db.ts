@@ -18,7 +18,12 @@ export async function setupTestDb() {
 	url.pathname = `/${name}`;
 
 	const admin = postgres(adminUrl, { max: 1, onnotice: () => {} });
-	await admin`create database ${admin(name)}`;
+	try {
+		await admin`create database ${admin(name)}`;
+	} catch (error) {
+		await admin.end();
+		throw error;
+	}
 
 	const client = postgres(url.href, { onnotice: () => {} });
 	const db: Db = drizzle(client, { schema });

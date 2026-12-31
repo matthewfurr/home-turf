@@ -18,6 +18,8 @@
   env.DATABASE_URL = "postgres://127.0.0.1:5433/home_turf";
   env.TEST_DATABASE_URL = "postgres://127.0.0.1:5433/postgres";
   env.ORIGIN = "http://localhost:5173";
+  # Public, so for development only. A real install sets its own.
+  env.BETTER_AUTH_SECRET = "development-only-secret-never-use-in-production";
 
   scripts.dev.exec = ''pnpm run dev "$@"'';
   scripts.tests.exec = ''pnpm run test "$@"'';

@@ -1,5 +1,7 @@
 <script lang="ts">
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { resolve } from '$app/paths';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import type { PlainDate } from '#lib/dates.ts';
 
 	type Props = {
@@ -12,6 +14,8 @@
 	};
 
 	let { date, zone, soil, user }: Props = $props();
+
+	let signOutForm = $state<HTMLFormElement>();
 
 	const dateFormat = new Intl.DateTimeFormat('en-US', {
 		weekday: 'short',
@@ -38,5 +42,21 @@
 		{#if zone}<li>Zone {zone}</li>{/if}
 		{#if soil}<li>Soil {soil}</li>{/if}
 	</ul>
-	{#if user}<span class="text-sm font-bold">{user.name}</span>{/if}
+	{#if user}
+		<!-- The menu closes, and takes its items with it, before a form inside it could be sent. -->
+		<form method="POST" action={resolve('/(app)/logout')} bind:this={signOutForm} hidden></form>
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger
+				class="flex min-h-11 min-w-11 items-center justify-end gap-1 rounded-md text-sm font-bold focus-visible:outline-3 focus-visible:outline-ring"
+			>
+				<span class="max-w-24 truncate md:max-w-48">{user.name}</span>
+				<ChevronDownIcon class="size-4 shrink-0" strokeWidth={3} aria-hidden="true" />
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="end">
+				<DropdownMenu.Item onSelect={() => signOutForm?.requestSubmit()}>
+					Sign out
+				</DropdownMenu.Item>
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	{/if}
 </header>

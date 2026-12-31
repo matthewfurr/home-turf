@@ -1,6 +1,25 @@
 import { defineConfig } from '@playwright/test';
+import { databaseUrl } from './e2e/database';
+
+const origin = 'http://localhost:4173';
 
 export default defineConfig({
 	testDir: 'e2e',
-	webServer: { command: 'pnpm run build && pnpm run preview', port: 4173 }
+	globalSetup: './e2e/global-setup.ts',
+	use: { baseURL: origin },
+	projects: [
+		{
+			// Creates the owner that every other spec signs in as, so it runs first.
+			name: 'setup',
+			testMatch: 'setup.spec.ts',
+			// A project's server starts after the global setup. A top-level one would start before it,
+			// and lose its database.
+			webServer: {
+				command: 'pnpm run build && pnpm run preview',
+				port: 4173,
+				env: { DATABASE_URL: databaseUrl, ORIGIN: origin }
+			}
+		},
+		{ name: 'app', testIgnore: 'setup.spec.ts', dependencies: ['setup'] }
+	]
 });

@@ -1,0 +1,58 @@
+import { drizzleAdapter } from '@better-auth/drizzle-adapter';
+import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import type { Db } from '../db/index';
+import { hideQueryValues } from './query-errors';
+import { isSignupAllowed } from './signup-gate';
+
+const MIN_SECRET_LENGTH = 32;
+
+/**
+ * The whole Better Auth configuration, free of SvelteKit so command-line scripts can use it.
+ * Services call it directly, with a transaction if they need one; pages and hooks use `getAuth`,
+ * which adds the plugin that writes cookies.
+ *
+ * Throws if the secret or origin is missing, so a badly configured server stops at startup.
+ */
+export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
+	const baseURL = process.env.ORIGIN;
+	if (!baseURL) throw new Error('ORIGIN is not set');
+
+	const secret = process.env.BETTER_AUTH_SECRET;
+	if (!secret) throw new Error('BETTER_AUTH_SECRET is not set');
+	if (secret.length < MIN_SECRET_LENGTH) {
+		throw new Error(`BETTER_AUTH_SECRET must be at least ${MIN_SECRET_LENGTH} characters long`);
+	}
+
+	const adapter = drizzleAdapter(db, { provider: 'pg' });
+
+	return betterAuth({
+		appName: 'Home Turf',
+		baseURL,
+		secret,
+		database: (options: BetterAuthOptions) => hideQueryValues(adapter(options)),
+		emailAndPassword: { enabled: true },
+		user: {
+			additionalFields: {
+				role: {
+					type: ['owner', 'member'],
+					required: true,
+					defaultValue: 'member',
+					input: false
+				}
+			}
+		},
+		hooks: {
+			// Email sign-up is the only enabled endpoint that can create a user.
+			before: createAuthMiddleware((ctx) => {
+				if (ctx.path === '/sign-up/email' && !isSignupAllowed()) {
+					throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' });
+				}
+				return Promise.resolve();
+			})
+		},
+		plugins: extraPlugins
+	});
+}
+
+export type Auth = ReturnType<typeof createAuth>;
