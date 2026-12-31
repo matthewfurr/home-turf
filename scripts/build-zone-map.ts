@@ -4,7 +4,7 @@
 //   pnpm exec tsx scripts/build-zone-map.ts
 //
 // Check the data's terms first (docs/decisions/0001-zone-map-data.md), and update the access date
-// in static/geo/NOTICE.md when the archives are downloaded again.
+// in static/geo/NOTICE.md and ZoneMap.svelte when the archives are downloaded again.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 

@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" module>
 	import { geoAlbersUsa, geoConicEqualArea, geoPath } from 'd3-geo';
 	import { onMount, untrack } from 'svelte';
 	import { feature } from 'topojson-client';
@@ -6,10 +6,6 @@
 	import { asset } from '$app/paths';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { zoneAt } from '#lib/geo/zones.ts';
-
-	type Props = { latitude: number | null; longitude: number | null; value?: string | null };
-
-	let { latitude, longitude, value = $bindable(null) }: Props = $props();
 
 	/** Half zones from cold to warm: slate, frost blue, sage, straw, clay, madder and plum. */
 	const colours: Record<string, string> = Object.fromEntries(
@@ -64,6 +60,30 @@
 		}));
 	}
 
+	async function fetchMap() {
+		const response = await fetch(asset('geo/phz-2023.topojson'));
+		if (!response.ok) throw new Error(`The zone map answered ${response.status}`);
+		const topology = (await response.json()) as Topology;
+		return { topology, areas: draw(topology) };
+	}
+
+	// The data is large, so it is fetched and drawn once, however often a map is shown.
+	let shared: ReturnType<typeof fetchMap> | undefined;
+
+	function sharedMap() {
+		shared ??= fetchMap().catch((error: unknown) => {
+			shared = undefined; // The next map shown tries again.
+			throw error;
+		});
+		return shared;
+	}
+</script>
+
+<script lang="ts">
+	type Props = { latitude: number | null; longitude: number | null; value?: string | null };
+
+	let { latitude, longitude, value = $bindable(null) }: Props = $props();
+
 	let mounted = $state(false);
 	let topology = $state.raw<Topology>();
 	let areas = $state.raw<ReturnType<typeof draw>>([]);
@@ -71,25 +91,27 @@
 	let wholeCountry = $state(false);
 	let pointed = $state<string | null>(null);
 
-	// The location the map last saw, to tell a move from the location it opened with.
-	let previous = '';
 	const location = () =>
 		latitude === null || longitude === null ? '' : `${latitude},${longitude}`;
+
+	// What the map last saw, to tell a move, and a zone picked by hand, from how things opened.
+	let lastLocation = untrack(location);
+	let lastValue = untrack(() => value);
+	let moved = false;
+	let picked = false; // By hand, since the location last changed.
+	let fromMap = false; // The zone is one the map suggested.
 
 	// The map's data is large, so it is fetched only where the map is shown, after the page is up.
 	onMount(() => {
 		mounted = true;
-		previous = location();
 		void load();
 	});
 
 	async function load() {
 		try {
-			const response = await fetch(asset('geo/phz-2023.topojson'));
-			if (!response.ok) throw new Error(`The zone map answered ${response.status}`);
-			const data = (await response.json()) as Topology;
-			areas = draw(data);
-			topology = data;
+			const map = await sharedMap();
+			areas = map.areas;
+			topology = map.topology;
 		} catch (error) {
 			console.error('The zone map could not be loaded:', error);
 			failed = true;
@@ -102,15 +124,31 @@
 			: null
 	);
 
-	// The zone at the yard is taken when none is chosen, and when the yard moves. Otherwise what is
-	// chosen stays: a saved zone may rightly differ from the map's.
+	// The zone at the yard is taken when none is chosen, and when the yard moves. A zone picked by
+	// hand since the last move is left alone, even if the map was still loading when it was picked.
+	// Otherwise what is chosen stays: a saved zone may rightly differ from the map's.
 	$effect(() => {
 		const here = location();
-		if (!topology || !here) return;
+		const current = value;
 		const zone = suggestion;
+		const ready = Boolean(topology);
 		untrack(() => {
-			if (zone && (!value || (previous && previous !== here))) value = zone;
-			previous = here;
+			if (current !== lastValue) {
+				lastValue = current;
+				picked = true;
+				fromMap = false;
+			}
+			if (here && here !== lastLocation) {
+				moved ||= lastLocation !== '';
+				picked = false;
+				lastLocation = here;
+			}
+			if (!ready || !here || picked) return;
+			if (zone ? !current || moved : fromMap) {
+				value = lastValue = zone;
+				fromMap = zone !== null;
+			}
+			moved = false;
 		});
 	});
 
@@ -254,6 +292,18 @@
 			<p class="text-xs text-ink-soft">
 				Simplified from PRISM Group, Oregon State University data. This is not the official USDA
 				Plant Hardiness Zone Map.
+			</p>
+			<p class="-mt-1.5 text-xs text-ink-soft">
+				Source:
+				<a
+					href="https://prism.oregonstate.edu"
+					target="_blank"
+					rel="external noopener noreferrer"
+					class="underline underline-offset-2 focus-visible:outline-3 focus-visible:outline-ring"
+				>
+					PRISM Group, Oregon State University
+				</a>
+				(opens in a new tab), accessed 31 Dec 2026.
 			</p>
 		{/if}
 	</div>

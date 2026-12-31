@@ -134,3 +134,87 @@ test('a date changed in Settings is kept', async ({ page }) => {
 	await page.reload();
 	await expect(trigger).toHaveAccessibleName('Average last spring frost February 29');
 });
+
+// The rest work on the saved yard, with a zone the map would not suggest for it.
+
+/** The yard's settings, once the map has its data and has had its say about the zone. */
+async function openSettings(page: Page) {
+	await page.context().addCookies(session);
+	await page.goto('/settings/yard');
+	await expect(page.getByTestId('zone-map')).toBeVisible();
+}
+
+test('a saved zone that differs from the map is kept, until the yard moves', async ({ page }) => {
+	await openSettings(page);
+	const select = page.getByLabel('USDA hardiness zone');
+	await select.selectOption('7a');
+	await page.getByRole('button', { name: 'Save yard' }).click();
+	await expect(page.getByText('Yard saved.')).toBeVisible();
+
+	await openSettings(page);
+	await expect(page.getByText('At your yard: zone 8b')).toBeVisible();
+	await expect(select).toHaveValue('7a');
+	await expect(
+		page.getByRole('link', { name: /PRISM Group, Oregon State University/ })
+	).toHaveAttribute('href', 'https://prism.oregonstate.edu');
+	await expect(page.getByText('accessed 31 Dec 2026')).toBeVisible();
+
+	// The stub's Columbia is a little way from the typed one, so this moves the yard.
+	await searchFor(page, 'Columbia');
+	await page.getByRole('button', { name: /^Columbia, South Carolina/ }).click();
+	await expect(select).toHaveValue('8b');
+});
+
+test('a zone chosen while the map is loading is not replaced', async ({ page }) => {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/geo/phz-2023.topojson', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.context().addCookies(session);
+	await page.goto('/settings/yard');
+	await page.waitForLoadState('domcontentloaded');
+	await expect(page.getByText('Loading the zone map…')).toBeVisible();
+
+	await searchFor(page, 'Columbia');
+	await page.getByRole('button', { name: /^Columbia, South Carolina/ }).click();
+	await expect(page.getByText('34.00, -81.03')).toBeVisible();
+	const select = page.getByLabel('USDA hardiness zone');
+	await select.selectOption('9a');
+	release();
+	await expect(page.getByText('At your yard: zone 8b')).toBeVisible();
+	await expect(select).toHaveValue('9a');
+});
+
+test('typed coordinates are read once typing stops, and offshore ones leave no zone', async ({
+	page
+}) => {
+	await page.clock.install();
+	await openSettings(page);
+	const select = page.getByLabel('USDA hardiness zone');
+	const latitude = page.getByLabel('Latitude');
+	const longitude = page.getByLabel('Longitude');
+	await searchFor(page, 'unavailable');
+	await page.clock.pauseAt(Date.now() + 60_000);
+
+	// Leaving a field reads it: these are near Miami.
+	await latitude.fill('25.80');
+	await longitude.fill('-80.30');
+	await longitude.blur();
+	await expect(select).toHaveValue('11a');
+
+	// Nothing is read in the middle of typing, nor from half a number.
+	await longitude.fill('');
+	await longitude.pressSequentially('-60');
+	await expect(select).toHaveValue('11a');
+	await page.clock.runFor(2000);
+	await expect(select).toHaveValue('');
+	await expect(page.getByText('No zone chosen yet')).toBeVisible();
+
+	// A pause reads it too.
+	await longitude.fill('-80.30');
+	await expect(select).toHaveValue('');
+	await page.clock.runFor(2000);
+	await expect(select).toHaveValue('11a');
+});

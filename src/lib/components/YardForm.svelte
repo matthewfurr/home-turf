@@ -48,11 +48,33 @@
 		Boolean(fields.placeName || fields.latitude || fields.longitude || fields.timeZone)
 	);
 
-	/** A location field as a number, or null while it does not hold one. */
+	/** A location field as a number, or null unless it holds a whole one: not '-' or '34.'. */
 	function degrees(text: string, limit: number): number | null {
+		const whole = /^\s*-?(\d+(\.\d+)?|\.\d+)\s*$/.test(text);
 		const number = Number(text);
-		return text.trim() !== '' && Math.abs(number) <= limit ? number : null;
+		return whole && Math.abs(number) <= limit ? number : null;
 	}
+
+	function readPoint() {
+		return {
+			latitude: degrees(values.latitude, 90),
+			longitude: degrees(values.longitude, 180)
+		};
+	}
+
+	// Where the map looks. A picked place is there at once. Typed coordinates are read when the
+	// typing pauses or the field is left, so that half-typed numbers do not choose a zone.
+	let point = $state(untrack(readPoint));
+
+	$effect(() => {
+		const next = readPoint();
+		if (!manual) {
+			point = next;
+			return;
+		}
+		const timer = setTimeout(() => (point = next), 1000);
+		return () => clearTimeout(timer);
+	});
 
 	let chosen = $state<HTMLElement>();
 	let saveButton = $state<HTMLElement | null>(null);
@@ -217,6 +239,7 @@
 							bind:value={values[name]}
 							required
 							inputmode={name === 'latitude' || name === 'longitude' ? 'text' : undefined}
+							onblur={() => (point = readPoint())}
 							aria-invalid={fields[name] ? true : undefined}
 							aria-describedby="{id}-{name}-hint{fields[name] ? ` ${id}-${name}-error` : ''}"
 						/>
@@ -250,8 +273,8 @@
 
 		<div class="flex flex-col gap-3">
 			<ZoneMap
-				latitude={degrees(values.latitude, 90)}
-				longitude={degrees(values.longitude, 180)}
+				latitude={point.latitude}
+				longitude={point.longitude}
 				bind:value={
 					() => values.hardinessZone || null, (zone) => (values.hardinessZone = zone ?? '')
 				}
