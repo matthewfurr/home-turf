@@ -23,7 +23,7 @@
 		"test:e2e": "playwright install chromium && playwright test",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
-		"data:validate": "echo 'No data files to validate yet'"
+		"data:validate": "tsx scripts/validate-data.ts"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.1",
@@ -69,6 +69,7 @@
 		"typescript-eslint": "8.79.0",
 		"vite": "8.4.6",
 		"vitest": "5.1.2",
+		"yaml": "2.9.1",
 		"zod": "4.6.7"
 	},
 	"devEngines": {

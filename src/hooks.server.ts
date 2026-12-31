@@ -1,22 +1,33 @@
+import path from 'node:path';
 import { redirect } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { building } from '$app/env';
 import { getAuth } from '#lib/server/auth/auth.ts';
 import { setClientAddress } from '#lib/server/auth/client-address.ts';
+import { kinds } from '#lib/server/catalog/kinds.ts';
 import type { Actor } from '#lib/server/context.ts';
 import { closeDb, db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
 import { startJobs } from '#lib/server/jobs/index.ts';
 import { anyUser } from '#lib/server/services/accounts.ts';
+import { loadCatalog } from '#lib/server/services/catalog.ts';
 import { getYard } from '#lib/server/services/yard.ts';
 
 export const init: ServerInit = async () => {
 	if (building) return;
 	getAuth(db); // Throws if the secret or origin is missing, so the server does not start.
 	await migrate(db);
+	await loadBundledData();
 	if (!process.env.VITEST) startBackgroundJobs();
 };
+
+/** A bad file is logged and passed over: it does not stop the server. */
+async function loadBundledData(): Promise<void> {
+	const dir = path.resolve(process.cwd(), 'data');
+	const { problems } = await loadCatalog(db, { dir, registry: kinds });
+	for (const { file, message } of problems) console.error(`data/${file}: ${message}`);
+}
 
 /** Not waited for: the app serves without the jobs, while they start and if they cannot. */
 function startBackgroundJobs(): void {

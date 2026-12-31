@@ -3,8 +3,10 @@ import { sql } from 'drizzle-orm';
 import {
 	boolean,
 	check,
+	customType,
 	date,
 	doublePrecision,
+	foreignKey,
 	index,
 	integer,
 	jsonb,
@@ -155,4 +157,47 @@ export const soilReading = pgTable(
 		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull()
 	},
 	(table) => [primaryKey({ columns: [table.date, table.depthCm, table.source] })]
+);
+
+// Drizzle's own jsonb parses what it reads a second time, which turns the text "12" into the number.
+const jsonValue = customType<{ data: unknown; driverData: unknown }>({
+	dataType: () => 'jsonb',
+	toDriver: (value) => JSON.stringify(value)
+});
+
+/** One piece of reference data: bundled with the app, or added by a user. Never deleted. */
+export const catalogEntry = pgTable(
+	'catalog_entry',
+	{
+		kind: text('kind').notNull(),
+		slug: text('slug').notNull(),
+		origin: text('origin', { enum: ['bundled', 'user'] }).notNull(),
+		data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+		contentHash: text('content_hash').notNull(),
+		// A bundled entry whose file has gone. Records may still point at it.
+		retiredAt: timestamp('retired_at', { withTimezone: true })
+	},
+	(table) => [primaryKey({ columns: [table.kind, table.slug] })]
+);
+
+/** A household's own value for one field of a bundled entry. */
+export const catalogOverride = pgTable(
+	'catalog_override',
+	{
+		kind: text('kind').notNull(),
+		slug: text('slug').notNull(),
+		field: text('field').notNull(),
+		value: jsonValue('value').notNull(),
+		// The bundled field's value when the override was made, hashed.
+		baseHash: text('base_hash').notNull(),
+		// Set while the bundled value differs from that.
+		flaggedAt: timestamp('flagged_at', { withTimezone: true })
+	},
+	(table) => [
+		primaryKey({ columns: [table.kind, table.slug, table.field] }),
+		foreignKey({
+			columns: [table.kind, table.slug],
+			foreignColumns: [catalogEntry.kind, catalogEntry.slug]
+		})
+	]
 );

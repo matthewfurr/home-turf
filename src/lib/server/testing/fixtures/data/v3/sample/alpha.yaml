@@ -1,0 +1,6 @@
+slug: alpha
+name: Alpha two
+rate: 11
+sources:
+  - title: Example source
+    url: https://example.com/alpha

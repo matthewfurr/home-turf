@@ -57,6 +57,13 @@
       "when": 1798760085584,
       "tag": "0007_right_frog_thor",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798760917404,
+      "tag": "0008_glossy_mesmero",
+      "breakpoints": true
     }
   ]
 }

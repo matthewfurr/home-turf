@@ -12,3 +12,6 @@ bun.lockb
 # Design documents and tooling
 /docs/
 /.impeccable/
+
+# Test fixtures, some of them broken on purpose
+/src/lib/server/testing/fixtures/data/
