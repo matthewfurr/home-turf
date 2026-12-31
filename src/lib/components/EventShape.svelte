@@ -9,7 +9,7 @@
 		/** It goes on past this end of the shape, so the shape is left open there. */
 		continuesBefore?: boolean;
 		continuesAfter?: boolean;
-		/** Pale all over, for a shape with more in it to read than a name. */
+		/** Pale all over and without caps, for a shape whose text says what is confirmed. */
 		pale?: boolean;
 	};
 
@@ -28,33 +28,26 @@
 		)
 	);
 	const both = $derived(Boolean(event.actualStart && event.actualEnd));
-	const confirmed = $derived({
-		start: continuesBefore ? both : Boolean(event.actualStart),
-		end: continuesAfter ? both : Boolean(event.actualEnd)
+	// With only one end confirmed, that end has a cap of its own. Its width stands for no length of time.
+	const caps = $derived({
+		start: !pale && !both && !continuesBefore && Boolean(event.actualStart),
+		end: !pale && !both && !continuesAfter && Boolean(event.actualEnd)
 	});
-
-	const half = (sure: boolean) => [
-		'flex-1',
-		sure ? 'border-solid' : 'border-dashed',
-		sure && !pale ? looks.dot : looks.faint
-	];
+	const capClass = $derived(['w-[22px] shrink-0 border-[1.5px] border-ink', looks.dot]);
 </script>
 
-<!-- What lies behind an event's name. The half towards an end is solid once that end is confirmed,
-     and dashed and paler while it is only expected. -->
+<!-- What lies behind an event's name: solid once it is confirmed, dashed and paler while it is only
+     expected. -->
 <span class="absolute inset-0 flex rounded-[inherit] bg-plain" aria-hidden="true">
+	{#if caps.start}<span class={[capClass, 'rounded-l-[inherit]']}></span>{/if}
 	<span
 		class={[
-			half(confirmed.start),
-			'border-y-[1.5px] border-ink',
-			!continuesBefore && 'rounded-l-[inherit] border-l-[1.5px]'
+			'flex-1 border-y-[1.5px] border-ink',
+			both ? 'border-solid' : 'border-dashed',
+			both && !pale ? looks.dot : looks.faint,
+			!continuesBefore && !caps.start && 'rounded-l-[inherit] border-l-[1.5px]',
+			!continuesAfter && !caps.end && 'rounded-r-[inherit] border-r-[1.5px]'
 		]}
 	></span>
-	<span
-		class={[
-			half(confirmed.end),
-			'border-y-[1.5px] border-ink',
-			!continuesAfter && 'rounded-r-[inherit] border-r-[1.5px]'
-		]}
-	></span>
+	{#if caps.end}<span class={[capClass, 'rounded-r-[inherit]']}></span>{/if}
 </span>

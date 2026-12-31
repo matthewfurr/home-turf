@@ -5,7 +5,7 @@
 	import type { Task } from '#lib/server/services/tasks.ts';
 	import { isOneDay } from '#lib/tasks/anchor.ts';
 	import { areaLooks, eventLooks } from '#lib/tasks/area-looks.ts';
-	import { isOverdue, statusText } from '#lib/tasks/due-text.ts';
+	import { isLate, statusText } from '#lib/tasks/due-text.ts';
 	import { eventText } from '#lib/tasks/event-text.ts';
 	import EventShape from './EventShape.svelte';
 	import TaskMark from './TaskMark.svelte';
@@ -25,7 +25,7 @@
 	let { today, areas, href, event, task, note }: Props = $props();
 
 	const area = $derived(areas.find(({ id }) => id === (event?.subjectId ?? task?.areaId)));
-	const overdue = $derived(task?.status === 'todo' && isOverdue(task, today));
+	const overdue = $derived(task !== undefined && isLate(task, today));
 
 	const rowClass =
 		'relative flex min-h-14 items-center gap-3 px-3 py-2 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring';

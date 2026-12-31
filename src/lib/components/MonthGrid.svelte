@@ -9,7 +9,7 @@
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import type { Task } from '#lib/server/services/tasks.ts';
 	import { edgeDate, isFrostDate, isOneDay } from '#lib/tasks/anchor.ts';
-	import { isOverdue, statusText } from '#lib/tasks/due-text.ts';
+	import { isLate, statusText } from '#lib/tasks/due-text.ts';
 	import { eventText } from '#lib/tasks/event-text.ts';
 	import EventShape from './EventShape.svelte';
 	import TaskMark from './TaskMark.svelte';
@@ -46,6 +46,8 @@
 		opened
 	}: Props = $props();
 
+	const id = $props.id();
+
 	/** How many items a day has room for, one of which may have to say how many more there are. */
 	const PLACES = 4;
 
@@ -62,15 +64,19 @@
 		weeks.map((week, row) => {
 			const pieces = segments.filter((piece) => piece.row === row);
 			return week.map((date, col) => {
-				const lanes = pieces
-					.filter(({ startCol, endCol }) => startCol <= col && col <= endCol)
-					.map(({ lane }) => lane);
+				const covering = pieces.filter(({ startCol, endCol }) => startCol <= col && col <= endCol);
+				const lanes = covering.map(({ lane }) => lane);
+				// Each piece is drawn from the first of its days, across the rest.
+				const bars = covering.filter(({ startCol, lane }) => startCol === col && lane < PLACES - 1);
 				const due = tasks.filter(({ dueStart }) => dueStart === date);
 				const { chips, hidden } = fillDay(lanes, due.length, PLACES);
 				return {
 					date,
-					// Each piece is drawn from the first of its days, across the rest.
-					bars: pieces.filter(({ startCol, lane }) => startCol === col && lane < PLACES - 1),
+					bars,
+					/** The events of the day that have no bar in its own box. */
+					others: covering
+						.filter((piece) => !bars.includes(piece))
+						.map((piece) => eventById.get(piece.id)!.title),
 					chips: chips.map((place, i) => ({ place, task: due[i] })),
 					hidden
 				};
@@ -114,15 +120,16 @@
 	<tbody>
 		{#each rows as days, row (days[0].date)}
 			<tr>
-				{#each days as { date, bars, chips, hidden }, col (date)}
+				{#each days as { date, bars, others, chips, hidden }, col (date)}
 					{const inMonth = $derived(date.startsWith(month))}
 					{const isToday = $derived(date === today)}
+					{const isOpen = $derived(opened === `day-${date}`)}
 					<td
 						class={[
 							'group/day relative h-[124px] border-line p-0 align-top',
 							col < 6 && 'border-r',
 							row < rows.length - 1 && 'border-b',
-							opened === `day-${date}` ? 'bg-tan/60' : !inMonth && 'bg-panel-bar',
+							isOpen ? 'bg-tan/60' : !inMonth && 'bg-panel-bar',
 							isToday && 'shadow-[inset_0_0_0_2px_var(--color-ink)]'
 						]}
 					>
@@ -131,7 +138,8 @@
 							href={dayHref(date)}
 							data-sveltekit-reset={false}
 							data-opens="day-{date}"
-							aria-current={isToday ? 'date' : undefined}
+							aria-current={isOpen ? 'true' : isToday ? 'date' : undefined}
+							aria-describedby={others.length ? `${id}-${date}` : undefined}
 							class={[
 								'flex h-[26px] items-center gap-1.5 px-1.5 text-[13px] leading-none font-bold whitespace-nowrap tabular-nums outline-none',
 								'after:absolute after:inset-0 hover:after:bg-ink/4 focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-ring',
@@ -139,14 +147,17 @@
 							]}
 						>
 							<span class="sr-only">{formatLongDate(date, today)}</span>
-							{#if isToday}
+							{#if isToday || isOpen}
 								<span
-									class="flex h-5 min-w-5 items-center justify-center rounded-full border-[1.5px] border-ink bg-primary px-1"
+									class={[
+										'flex h-5 min-w-5 items-center justify-center rounded-full border-[1.5px] border-ink px-1',
+										isOpen ? 'bg-ink text-white' : 'bg-primary'
+									]}
 									aria-hidden="true"
 								>
 									{Number(date.slice(8))}
 								</span>
-								<span class="text-xs">Today</span>
+								<span class="text-xs">{isToday ? 'Today' : 'Open'}</span>
 							{:else}
 								<span class="px-1" aria-hidden="true">
 									{date.endsWith('-01') ? formatDate(date, date) : Number(date.slice(8))}
@@ -158,6 +169,10 @@
 								aria-hidden="true"
 							/>
 						</a>
+
+						{#if others.length}
+							<span id="{id}-{date}" class="sr-only">Also on this day: {others.join(', ')}</span>
+						{/if}
 
 						{#each bars as bar (bar.id)}
 							{const event = $derived(eventById.get(bar.id)!)}
@@ -191,7 +206,14 @@
 									{const Icon = $derived(isFrostDate(event) ? SnowflakeIcon : FlagIcon)}
 									<Icon class="relative size-3 shrink-0" strokeWidth={2.75} aria-hidden="true" />
 								{:else if event.actualStart && !bar.continuesBefore}
-									<CheckIcon class="relative size-3 shrink-0" strokeWidth={4} aria-hidden="true" />
+									<CheckIcon
+										class={[
+											'relative size-3 shrink-0', // In the middle of its cap, when it has one.
+											!event.actualEnd && 'mr-1.5 -ml-[3px]'
+										]}
+										strokeWidth={4}
+										aria-hidden="true"
+									/>
 								{/if}
 								<span class="relative truncate py-1">{event.title}</span>
 								<span class="sr-only">
@@ -199,7 +221,7 @@
 								</span>
 								{#if event.actualEnd && !bar.continuesAfter}
 									<CheckIcon
-										class="relative ml-auto size-3 shrink-0"
+										class={['relative ml-auto size-3 shrink-0', !event.actualStart && '-mr-[3px]']}
 										strokeWidth={4}
 										aria-hidden="true"
 									/>
@@ -208,7 +230,7 @@
 						{/each}
 
 						{#each chips as { place, task } (task.id)}
-							{const overdue = $derived(task.status === 'todo' && isOverdue(task, today))}
+							{const overdue = $derived(isLate(task, today))}
 							<a
 								href={taskHref(task.id)}
 								data-sveltekit-reset={false}

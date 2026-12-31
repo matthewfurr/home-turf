@@ -1,9 +1,7 @@
 <script lang="ts">
-	import CheckIcon from '@lucide/svelte/icons/check';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { afterNavigate } from '$app/navigation';
 	import { shiftMonth } from '#lib/calendar/month.ts';
@@ -13,14 +11,16 @@
 	import MonthGrid from '#lib/components/MonthGrid.svelte';
 	import MonthKey from '#lib/components/MonthKey.svelte';
 	import MonthList from '#lib/components/MonthList.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import TaskForm from '#lib/components/TaskForm.svelte';
 	import TaskRow from '#lib/components/TaskRow.svelte';
 	import ToolWindow from '#lib/components/shell/ToolWindow.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { formatDateRange, formatLongDate, formatMonth } from '#lib/dates.ts';
+	import { formatLongDate, formatMonth } from '#lib/dates.ts';
 	import type { TaskPanel } from '#lib/page-address.ts';
 	import { tools } from '#lib/shell/tools.ts';
 	import { edgeDate } from '#lib/tasks/anchor.ts';
+	import { savedText } from '#lib/tasks/due-text.ts';
 	import { eventText } from '#lib/tasks/event-text.ts';
 	import {
 		calendarAction,
@@ -62,24 +62,19 @@
 		form?.refused ?? (form?.problem?.event === data.event?.id ? undefined : form?.problem?.message)
 	);
 	const message = $derived.by(() => {
-		if (form?.message) return form.message;
-		if (refused) return '';
+		// What was just done takes the place of what was said before it.
+		if (form) return form.message;
 		if (address.outcome === 'task-deleted') return 'The task is deleted.';
 		if (address.outcome === 'event-deleted') return 'The event is deleted.';
 		if (address.outcome !== 'saved') return '';
 		const { task, event, today } = data;
 		if (event) return `“${event.title}” is saved. ${eventText(event, today)}.`;
-		if (!task) return '';
-		return `“${task.title}” is saved, due ${formatDateRange(task.dueStart, task.dueEnd, today)}.`;
+		return task && savedText(task, today);
 	});
 
 	let heading = $state<HTMLElement>();
 	let panel = $state<HTMLElement>();
 	let panelHeading = $state<HTMLElement>();
-
-	function bringIntoView(node: HTMLElement) {
-		node.scrollIntoView({ block: 'nearest' });
-	}
 
 	// What opens takes the keyboard. When it closes, that goes back to what opened it, if it is here.
 	afterNavigate(({ from, to }) => {
@@ -122,32 +117,8 @@
 				{formatMonth(month)}
 			</h2>
 
-			<!-- Always here, so that a screen reader hears what is put in it. -->
-			<div class="min-w-0 max-md:order-last max-md:w-full max-md:empty:hidden md:flex-1">
-				{#if refused}
-					<p
-						role="alert"
-						class="flex items-start gap-2 rounded-lg border-2 border-danger px-3 py-1.5 text-sm font-semibold wrap-anywhere text-danger-edge"
-						{@attach bringIntoView}
-					>
-						<TriangleAlertIcon
-							class="mt-0.5 size-4 shrink-0"
-							strokeWidth={2.5}
-							aria-hidden="true"
-						/>
-						{refused}
-					</p>
-				{/if}
-				<div role="status">
-					{#if message}
-						<p
-							class="flex items-start gap-2 rounded-lg bg-done/25 px-3 py-2 text-sm font-semibold wrap-anywhere md:w-fit"
-						>
-							<CheckIcon class="mt-0.5 size-4 shrink-0" strokeWidth={3} aria-hidden="true" />
-							{message}
-						</p>
-					{/if}
-				</div>
+			<div class="min-w-0 max-md:order-last max-md:w-full md:flex-1">
+				<Notice {message} {refused} class="md:w-fit" />
 			</div>
 
 			<nav aria-label="Month" class="ml-auto flex items-center gap-2 pb-1">
@@ -236,54 +207,63 @@
 						</div>
 
 						{#if address.add === 'task'}
-							<TaskForm
-								today={data.today}
-								areas={data.areas}
-								events={data.eventChoices}
-								action={calendarAction('create', { ...onDay, add: 'task' })}
-								preview={calendarAction('preview', { ...onDay, add: 'task' })}
-								cancel={calendarHref(onDay)}
-								values={{ dueStart: day!, dueEnd: day!, ...form?.values }}
-								errors={form?.fields}
-							/>
-						{:else if address.add === 'event'}
-							<EventForm
-								day={day!}
-								areas={data.areas}
-								action={calendarAction('createEvent', { ...onDay, add: 'event' })}
-								cancel={calendarHref(onDay)}
-								values={form?.values}
-								errors={form?.fields}
-							/>
-						{:else if data.event}
-							{const id = $derived(data.event.id)}
-							<EventDetail
-								event={data.event}
-								today={data.today}
-								areas={data.areas}
-								action={(name: string, panel?: EventPanel) =>
-									calendarAction(name, { ...onDay, event: { id, panel } })}
-								href={(panel?: EventPanel) => calendarHref({ ...onDay, event: { id, panel } })}
-								open={address.event?.panel}
-								followers={data.followers}
-								problem={form?.problem?.event === id ? form.problem : undefined}
-								refused={form?.event === id ? form : undefined}
-							/>
-						{:else if data.task}
-							{const id = $derived(data.task.id)}
-							<ul>
-								<TaskRow
-									task={data.task}
+							{#key day}
+								<TaskForm
 									today={data.today}
 									areas={data.areas}
-									action={(name: string, panel?: TaskPanel) =>
-										calendarAction(name, { ...onDay, task: { id, panel } })}
-									href={(panel?: TaskPanel) => calendarHref({ ...onDay, task: { id, panel } })}
-									open={address.task?.panel}
-									refused={form?.task === id ? form : undefined}
-									onmarked={() => panelHeading?.focus({ preventScroll: true })}
+									events={data.eventChoices}
+									action={calendarAction('create', { ...onDay, add: 'task' })}
+									preview={calendarAction('preview', { ...onDay, add: 'task' })}
+									cancel={calendarHref(onDay)}
+									values={{ dueStart: day!, dueEnd: day!, ...form?.values }}
+									errors={form?.fields}
 								/>
-							</ul>
+							{/key}
+						{:else if address.add === 'event'}
+							{#key day}
+								<EventForm
+									day={day!}
+									areas={data.areas}
+									action={calendarAction('createEvent', { ...onDay, add: 'event' })}
+									cancel={calendarHref(onDay)}
+									values={form?.values}
+									errors={form?.fields}
+								/>
+							{/key}
+						{:else if data.event}
+							<!-- One of its own for each event, so that nothing typed for one is left in the next. -->
+							{#key data.event.id}
+								{const id = $derived(data.event.id)}
+								<EventDetail
+									event={data.event}
+									today={data.today}
+									areas={data.areas}
+									action={(name: string, panel?: EventPanel) =>
+										calendarAction(name, { ...onDay, event: { id, panel } })}
+									href={(panel?: EventPanel) => calendarHref({ ...onDay, event: { id, panel } })}
+									open={address.event?.panel}
+									followers={data.followers}
+									problem={form?.problem?.event === id ? form.problem : undefined}
+									refused={form?.event === id ? form : undefined}
+								/>
+							{/key}
+						{:else if data.task}
+							{#key data.task.id}
+								{const id = $derived(data.task.id)}
+								<ul>
+									<TaskRow
+										task={data.task}
+										today={data.today}
+										areas={data.areas}
+										action={(name: string, panel?: TaskPanel) =>
+											calendarAction(name, { ...onDay, task: { id, panel } })}
+										href={(panel?: TaskPanel) => calendarHref({ ...onDay, task: { id, panel } })}
+										open={address.task?.panel}
+										refused={form?.task === id ? form : undefined}
+										onmarked={() => panelHeading?.focus({ preventScroll: true })}
+									/>
+								</ul>
+							{/key}
 						{:else}
 							{#if dayEvents.length || dayTasks.length}
 								<ul class="mb-5 flex flex-col gap-2">

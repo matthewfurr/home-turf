@@ -46,14 +46,14 @@ async function fillEvent(page: Page, title: string, end?: string) {
 	}
 }
 
-/** The outline at each end of the first piece of an event's bar. */
+/** The outlines along the first piece of an event's bar: a cap at an end that is confirmed, and the rest. */
 function outline(page: Page, title: string) {
 	return grid(page)
 		.getByRole('link', { name: title })
 		.first()
 		.evaluate((bar) => {
-			const [start, end] = bar.querySelectorAll('[aria-hidden] > span');
-			return [getComputedStyle(start).borderTopStyle, getComputedStyle(end).borderTopStyle];
+			const parts = bar.querySelectorAll('[aria-hidden] > span');
+			return [...parts].map((part) => getComputedStyle(part).borderTopStyle);
 		});
 }
 
@@ -113,7 +113,13 @@ test('an event is added from a day, confirmed, edited and deleted', async ({ pag
 		.getByRole('row')
 		.filter({ has: page.getByRole('link', { name: bloom }) });
 	await expect(rows).toHaveCount(2);
-	expect(await outline(page, bloom)).toEqual(['dashed', 'dashed']);
+	expect(await outline(page, bloom)).toEqual(['dashed']);
+
+	// It starts on the 10th. A day in the middle of it says so too, with nothing more to tab to.
+	const later = grid(page)
+		.getByRole('cell')
+		.filter({ has: page.getByRole('link', { name: longDate(`${month}-14`) }) });
+	await expect(later).toContainText(`Also on this day: ${bloom}`);
 
 	const detail = panel(page, 'Event');
 	await expect(page.getByRole('heading', { name: 'Event', exact: true })).toBeFocused();
@@ -124,13 +130,18 @@ test('an event is added from a day, confirmed, edited and deleted', async ({ pag
 		if (edge === 'Started') await detail.getByLabel(edge).check();
 		await detail.getByRole('button', { name: /^(Save date|Finished then)/ }).click();
 	};
-	await confirm('Started', `${month}-10`);
+	await confirm('Started', `${month}-28`);
+	await expect(detail.getByRole('alert')).toContainText("The start can't be after the end date");
+	// What came of this takes the place of what was said before.
+	await expect(page.getByRole('status')).not.toContainText('is saved');
+	await detail.getByLabel('Date').fill(`${month}-10`);
+	await detail.getByRole('button', { name: 'Save date' }).click();
 	await expect(page.getByRole('status')).toContainText('expected to finish');
 	await expect(page.getByRole('article', { name: bloom })).toBeFocused();
 	expect(await outline(page, bloom)).toEqual(['solid', 'dashed']);
 	await confirm('Finished', `${month}-18`);
 	await expect(detail.getByRole('button', { name: /^Undo/ })).toHaveCount(2);
-	expect(await outline(page, bloom)).toEqual(['solid', 'solid']);
+	expect(await outline(page, bloom)).toEqual(['solid']);
 	await expectAccessible(page);
 
 	// The finish that is confirmed is before the new start. That is no field of this form.
@@ -210,6 +221,69 @@ test('a task is added from a day, done, reopened and deleted', async ({ page }) 
 	await expect(chip).toHaveCount(0);
 });
 
+test('what is typed for one event is not carried to the next', async ({ page }) => {
+	const month = `${year}-06`;
+	const [first, second] = [`Iris bloom ${run}`, `Rose bloom ${run}`];
+	for (const [i, title] of [first, second].entries()) {
+		await sql`
+			insert into event (id, kind, title, subject_type, expected_start, expected_end)
+			values (${`e${i}-${run}`}, 'custom', ${title}, 'yard', ${`${month}-05`}, ${`${month}-20`})`;
+	}
+	await open(page, `/calendar?month=${month}`);
+	const detail = panel(page, 'Event');
+	await grid(page).getByRole('link', { name: first }).first().click();
+	await detail.getByText('On another date').click();
+	await detail.getByLabel('Finished').check();
+	await detail.getByLabel('Date').fill(`${month}-18`);
+
+	await grid(page).getByRole('link', { name: second }).first().click();
+	await expect(detail.getByRole('article', { name: second })).toBeVisible();
+	await expect(detail.getByLabel('Date')).toBeHidden();
+	await detail.getByText('On another date').click();
+	await expect(detail.getByLabel('Date')).toHaveValue(today);
+	await expect(detail.getByLabel('Finished')).not.toBeChecked();
+	await detail.getByRole('button', { name: 'Save date' }).click();
+	await expect(detail.getByRole('alert')).toHaveText('Choose what to confirm.');
+	expect(
+		await sql`select 1 from event where title like ${`%${run}`} and actual_end is not null`
+	).toHaveLength(0);
+});
+
+test('leaving while a save is under way is not undone when it is saved', async ({ page }) => {
+	const month = `${year}-11`;
+	const saved = () => sql`select 1 from event where title = ${bloom}`;
+	let answer = () => {};
+	let arrive = () => {};
+	const answered = new Promise<void>((resolve) => (answer = resolve));
+	const arrived = new Promise<void>((resolve) => (arrive = resolve));
+	await open(page, `/calendar?month=${month}&day=${month}-20&add=event`);
+	await page.route(/createEvent/, async (route) => {
+		const response = await route.fetch({ maxRedirects: 0 });
+		await answered;
+		await route.fulfill({ response });
+	});
+	await fillEvent(page, bloom, `${year}-12-15`);
+	await page.getByRole('button', { name: 'Add event' }).click();
+	await expect.poll(saved).toHaveLength(1);
+
+	// The answer comes while the next month is still loading.
+	await page.route(/__data\.json/, async (route) => {
+		await arrived;
+		await route.continue();
+	});
+	const asked = page.waitForRequest(/__data\.json/);
+	await page.getByRole('link', { name: /^Next month/ }).click();
+	await asked;
+	const response = page.waitForResponse(/createEvent/);
+	answer();
+	await (await response).finished();
+	arrive();
+	await expect(page).toHaveURL(`/calendar?month=${year}-12`);
+	// What was saved is there.
+	await expect(grid(page).getByRole('link', { name: bloom }).first()).toBeVisible();
+	await expect(panel(page, 'Event')).toHaveCount(0);
+});
+
 test('a day with more than fits opens to show the rest', async ({ page }) => {
 	const date = `${year}-05-15`;
 	for (let i = 1; i <= 6; i++) {
@@ -221,6 +295,9 @@ test('a day with more than fits opens to show the rest', async ({ page }) => {
 	await expect(grid(page).getByRole('link', { name: run })).toHaveCount(3);
 	await grid(page).getByRole('link', { name: '+3 more' }).click();
 	await expect(panel(page, longDate(date)).getByRole('link', { name: run })).toHaveCount(6);
+	const day = grid(page).getByRole('link', { name: longDate(date) });
+	await expect(day).toHaveAttribute('aria-current', 'true');
+	await expect(day).toContainText('Open');
 });
 
 test('the month is in the address, and Today goes back', async ({ page }) => {

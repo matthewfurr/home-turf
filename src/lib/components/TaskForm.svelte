@@ -2,6 +2,7 @@
 	import CalendarClockIcon from '@lucide/svelte/icons/calendar-clock';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { focusTitle } from '#lib/attachments.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -91,11 +92,6 @@
 			'aria-describedby': described || undefined
 		} as const;
 	}
-
-	/** The form was asked for, so it starts with the keyboard in it. */
-	function focusFirst(form: HTMLFormElement) {
-		form.querySelector<HTMLElement>('[name="title"]')?.focus({ preventScroll: true });
-	}
 </script>
 
 {#snippet problem(name: string)}
@@ -109,7 +105,7 @@
 	novalidate
 	class="@container"
 	{@attach enhance(submitInPlace)}
-	{@attach focusFirst}
+	{@attach focusTitle}
 >
 	{#if task}<input type="hidden" name="id" value={task.id} />{/if}
 	{#if preview}

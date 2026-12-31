@@ -1,7 +1,7 @@
 <script lang="ts">
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { focusTitle } from '#lib/attachments.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
@@ -10,6 +10,7 @@
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
 	import { isOneDay } from '#lib/tasks/anchor.ts';
+	import Refusal from './Refusal.svelte';
 	import { choiceClass, selectClass } from './form-classes';
 
 	type Props = {
@@ -62,33 +63,15 @@
 			'aria-describedby': errors[name] ? `${id}-${name}-error` : undefined
 		} as const;
 	}
-
-	/** The form was asked for, so it starts with the keyboard in it. */
-	function focusFirst(form: HTMLFormElement) {
-		form.querySelector<HTMLElement>('[name="title"]')?.focus({ preventScroll: true });
-	}
-
-	function bringIntoView(node: HTMLElement) {
-		node.scrollIntoView({ block: 'nearest' });
-	}
 </script>
 
 {#snippet problem(name: string)}
 	{#if errors[name]}<Field.Error id="{id}-{name}-error">{errors[name]}</Field.Error>{/if}
 {/snippet}
 
-<form method="POST" {action} novalidate {@attach enhance(submitInPlace)} {@attach focusFirst}>
+<form method="POST" {action} novalidate {@attach enhance(submitInPlace)} {@attach focusTitle}>
 	{#if event}<input type="hidden" name="id" value={event.id} />{/if}
-	{#if general}
-		<p
-			role="alert"
-			class="mb-4 flex items-start gap-2 rounded-lg border-2 border-danger px-3 py-2 text-sm font-semibold text-danger-edge"
-			{@attach bringIntoView}
-		>
-			<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" strokeWidth={2.5} aria-hidden="true" />
-			{errors[general]}
-		</p>
-	{/if}
+	{#if general}<Refusal message={errors[general]} class="mb-4" />{/if}
 
 	<div class="flex flex-col gap-4">
 		<Field.Field data-invalid={errors.title ? true : undefined}>

@@ -1,18 +1,16 @@
 <script lang="ts">
-	import CheckIcon from '@lucide/svelte/icons/check';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { afterNavigate } from '$app/navigation';
 	import EventCard from '#lib/components/EventCard.svelte';
+	import Notice from '#lib/components/Notice.svelte';
 	import TaskForm from '#lib/components/TaskForm.svelte';
 	import TaskRow from '#lib/components/TaskRow.svelte';
 	import ToolWindow from '#lib/components/shell/ToolWindow.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { formatDateRange } from '#lib/dates.ts';
 	import type { TaskPanel } from '#lib/page-address.ts';
 	import { tools } from '#lib/shell/tools.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
-	import { isOverdue } from '#lib/tasks/due-text.ts';
+	import { isOverdue, savedText } from '#lib/tasks/due-text.ts';
 	import { readAddress, weekAction, weekHref, type WeekAddress } from './address';
 	import type { PageProps } from './$types';
 
@@ -57,10 +55,9 @@
 	);
 
 	const message = $derived.by(() => {
-		if (form?.message) return form.message;
-		if (!data.saved || refused) return '';
-		const { title, dueStart, dueEnd } = data.saved;
-		return `“${title}” is saved, due ${formatDateRange(dueStart, dueEnd, data.today)}.`;
+		// What was just done takes the place of what was said before it.
+		if (form) return form.message;
+		return data.saved && savedText(data.saved, data.today);
 	});
 
 	// A refusal is shown where it was asked for. Here, if that is no longer on the page.
@@ -73,10 +70,6 @@
 	let heading = $state<HTMLElement>();
 	let eventsHeading = $state<HTMLElement>();
 	const focusHeading = () => heading?.focus({ preventScroll: true });
-
-	function bringIntoView(node: HTMLElement) {
-		node.scrollIntoView({ block: 'nearest' });
-	}
 
 	// Closing a form puts the keyboard back on what opened it, if that is still here.
 	afterNavigate(({ from, to }) => {
@@ -207,32 +200,7 @@
 						</Button>
 					</div>
 
-					{#if refused}
-						<p
-							role="alert"
-							class="mb-4 flex items-start gap-2 rounded-lg border-2 border-danger px-3 py-2 text-sm font-semibold wrap-anywhere text-danger-edge"
-							{@attach bringIntoView}
-						>
-							<TriangleAlertIcon
-								class="mt-0.5 size-4 shrink-0"
-								strokeWidth={2.5}
-								aria-hidden="true"
-							/>
-							{refused}
-						</p>
-					{/if}
-
-					<!-- Always here, so that a screen reader hears what is put in it. -->
-					<div role="status">
-						{#if message}
-							<p
-								class="mb-4 flex items-start gap-2 rounded-lg bg-done/25 px-3 py-2 text-sm font-semibold wrap-anywhere"
-							>
-								<CheckIcon class="mt-0.5 size-4 shrink-0" strokeWidth={3} aria-hidden="true" />
-								{message}
-							</p>
-						{/if}
-					</div>
+					<Notice {message} {refused} class="mb-4" />
 
 					{#if tasks.length}
 						<ul class="flex flex-col gap-2.5">

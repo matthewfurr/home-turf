@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import TaskMark from './TaskMark.svelte';
 
 	const eventClass = 'h-3.5 w-7 rounded-[4px] border-[1.5px] border-ink';
@@ -15,7 +16,12 @@
 			Expected event
 		</li>
 		<li class="flex items-center gap-1.5">
-			<span class={[eventClass, 'bg-tan']} aria-hidden="true"></span>
+			<span
+				class={[eventClass, 'flex items-center justify-center bg-tan text-ink']}
+				aria-hidden="true"
+			>
+				<CheckIcon class="size-2.5" strokeWidth={4} />
+			</span>
 			Confirmed
 		</li>
 		<li class="flex items-center gap-1.5"><TaskMark status="todo" /> Task to do</li>
