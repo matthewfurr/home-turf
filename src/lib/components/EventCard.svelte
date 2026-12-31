@@ -8,6 +8,7 @@
 	import { formatDate, formatDateRange, type PlainDate } from '#lib/dates.ts';
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { YardEvent } from '#lib/server/services/events.ts';
+	import { isOneDay } from '#lib/tasks/anchor.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
 
 	type Props = {
@@ -16,8 +17,8 @@
 		areas: Area[];
 		/** Where a form of this name posts to. */
 		action: (name: 'confirm' | 'unconfirm') => string;
-		/** Why the server refused the last change to this event, and the date that was typed, if one was. */
-		problem?: { message: string; date?: string };
+		/** Why the server refused the last change to this event, and what was sent if a date was typed. */
+		problem?: { message: string; field: string; date?: string; edge?: string };
 	};
 
 	let { event, today, areas, action, problem }: Props = $props();
@@ -32,7 +33,7 @@
 
 	// A one-day event happens whole. A span starts, and later finishes.
 	const edges = $derived(
-		event.expectedStart === event.expectedEnd
+		isOneDay(event)
 			? [{ edge: 'both', label: 'Happened', date: event.actualStart }]
 			: [
 					{ edge: 'start', label: 'Started', date: event.actualStart },
@@ -40,7 +41,8 @@
 				]
 	);
 	const confirmed = $derived(edges.filter(({ date }) => date));
-	const dateRefused = $derived(problem?.date !== undefined);
+	const edgeRefused = $derived(problem?.field === 'edge');
+	const dateRefused = $derived(problem?.date !== undefined && !edgeRefused);
 	const unconfirmed = $derived(edges.filter(({ date }) => !date));
 
 	let anotherDate = $state<HTMLDetailsElement>();
@@ -48,7 +50,7 @@
 
 	const confirm: SubmitFunction = () => {
 		return async ({ result, update }) => {
-			await update({ reset: false, navigate: false });
+			await update({ reset: false, navigate: false, refreshAll: true });
 			if (result.type !== 'success') return;
 			anotherDate?.removeAttribute('open');
 			// The button that was pressed is gone.
@@ -115,7 +117,7 @@
 				{/each}
 			</div>
 		</form>
-		<details bind:this={anotherDate} class="group/date mt-3" open={dateRefused}>
+		<details bind:this={anotherDate} class="group/date mt-3" open={problem?.date !== undefined}>
 			<summary
 				class="-my-1 inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-sm text-sm underline underline-offset-4 hover:decoration-2 focus-visible:outline-3 focus-visible:outline-ring md:min-h-7 [&::-webkit-details-marker]:hidden"
 			>
@@ -133,6 +135,28 @@
 				{@attach enhance(confirm)}
 			>
 				<input type="hidden" name="id" value={event.id} />
+				{#if unconfirmed.length > 1}
+					<!-- Neither is chosen beforehand, so that Enter in the date cannot confirm the wrong end. -->
+					<fieldset aria-describedby={edgeRefused ? `${id}-problem` : undefined}>
+						<legend class="mb-1 text-sm leading-snug font-medium">What happened</legend>
+						<div class="flex flex-wrap gap-x-5">
+							{#each unconfirmed as { edge, label } (edge)}
+								<label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-8">
+									<input
+										type="radio"
+										name="edge"
+										value={edge}
+										checked={problem?.edge === edge}
+										class="size-4 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ring"
+									/>
+									{label}
+								</label>
+							{/each}
+						</div>
+					</fieldset>
+				{:else}
+					<input type="hidden" name="edge" value={unconfirmed[0].edge} />
+				{/if}
 				<Field.Field data-invalid={dateRefused ? true : undefined}>
 					<Field.Label for="{id}-date">Date</Field.Label>
 					<Input
@@ -144,13 +168,10 @@
 						aria-describedby={dateRefused ? `${id}-problem` : undefined}
 					/>
 				</Field.Field>
-				<div class="flex flex-wrap gap-3">
-					{#each unconfirmed as { edge, label } (edge)}
-						<Button type="submit" name="edge" value={edge} size="sm">
-							{label} then <span class="sr-only">: {event.title}</span>
-						</Button>
-					{/each}
-				</div>
+				<Button type="submit" size="sm" class="self-start">
+					{unconfirmed.length > 1 ? 'Save date' : `${unconfirmed[0].label} then`}
+					<span class="sr-only">: {event.title}</span>
+				</Button>
 			</form>
 		</details>
 	{/if}

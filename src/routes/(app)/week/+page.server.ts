@@ -1,12 +1,11 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { addDays } from '#lib/dates.ts';
-import { confirmation } from '#lib/schemas/events.ts';
+import { confirmation, unconfirmation } from '#lib/schemas/events.ts';
 import { anchorForm, taskForm, taskPatch, taskWindow } from '#lib/schemas/tasks.ts';
 import { AppError, type Ctx, type ErrorCode } from '#lib/server/context.ts';
 import { db } from '#lib/server/db/index.ts';
-import { parseForm } from '#lib/server/forms.ts';
+import { checkInput, parseForm } from '#lib/server/forms.ts';
 import { listAreas } from '#lib/server/services/areas.ts';
-import { confirmEvent, listEvents, updateEvent } from '#lib/server/services/events.ts';
+import { confirmEvent, listAnchorChoices, unconfirmEvent } from '#lib/server/services/events.ts';
 import {
 	completeTask,
 	createTask,
@@ -20,7 +19,7 @@ import {
 } from '#lib/server/services/tasks.ts';
 import { weekView } from '#lib/server/services/week.ts';
 import { readAddress, weekHref } from './address';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 function context(locals: App.Locals): Ctx {
 	if (!locals.actor) redirect(303, '/login');
@@ -39,25 +38,66 @@ function typed(data: FormData): Record<string, string> {
 	return values;
 }
 
-/** Turns an expected refusal into nothing. Anything else is still an error. */
-function ignore(...codes: ErrorCode[]) {
-	return (e: unknown): undefined => {
-		if (!(e instanceof AppError && codes.includes(e.code))) throw e;
-	};
+const refusalStatus: Partial<Record<ErrorCode, number>> = {
+	invalid: 422,
+	unauthorized: 401,
+	forbidden: 403,
+	not_found: 404,
+	conflict: 409
+};
+
+/** What a service said when it turned a change down. An error that is not that is thrown again. */
+function refusal(e: unknown): { status: number; message: string; fields: Record<string, string> } {
+	const status = e instanceof AppError && refusalStatus[e.code];
+	if (!status) throw e;
+	const fields = e.fields ?? { form: e.message };
+	return { status, message: Object.values(fields)[0], fields };
 }
 
-/** Another tab, or someone else, may have got there first. The reloaded lists then say so. */
-const ignoreGone = ignore('not_found', 'conflict');
+async function findTask(ctx: Ctx, id: string): Promise<Task | undefined> {
+	try {
+		return await getTask(ctx, id);
+	} catch (e) {
+		if (e instanceof AppError && e.code === 'not_found') return undefined;
+		throw e;
+	}
+}
 
-/** What to say about each field when a service turned down what was sent. */
-function refusal(e: unknown): Record<string, string> {
-	if (!(e instanceof AppError && ['invalid', 'not_found'].includes(e.code))) throw e;
-	return e.fields ?? { form: e.message };
+/**
+ * Changes a task, and says how that went. Neither part is there when the task no longer exists: it
+ * has been dealt with, on another device or in another tab.
+ */
+async function change<T>(
+	ctx: Ctx,
+	id: string,
+	action: () => Promise<T>
+): Promise<{ changed?: T; refused?: ReturnType<typeof refusal> }> {
+	try {
+		return { changed: await action() };
+	} catch (e) {
+		const refused = refusal(e);
+		return (await findTask(ctx, id)) ? { refused } : {};
+	}
+}
+
+/** Marks the submitted task, and says so. */
+async function mark(
+	{ locals, request }: RequestEvent,
+	action: (ctx: Ctx, id: string) => Promise<Task>,
+	outcome: string
+) {
+	const ctx = context(locals);
+	const id = submittedId(await request.formData());
+	const { changed, refused } = await change(ctx, id, () => action(ctx, id));
+	if (refused) return fail(refused.status, { refused: refused.message });
+	return { message: changed && `“${changed.title}” is ${outcome}.` };
 }
 
 /** An event's card has room for one message, whichever date it is about. */
-function eventProblem(id: string, fields: Record<string, string>, date?: string) {
-	return fail(422, { problem: { event: id, message: Object.values(fields)[0], date } });
+function eventProblem(id: string, e: unknown, { date, edge }: Record<string, string> = {}) {
+	const { status, message, fields } = refusal(e);
+	const [field] = Object.keys(fields);
+	return fail(status, { problem: { event: id, message, field, date, edge } });
 }
 
 export const load: PageServerLoad = async ({ locals, url, depends }) => {
@@ -72,11 +112,8 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
 		...week,
 		areas,
 		address: { ...address, area },
-		saved: address.saved ? await getTask(ctx, address.saved).catch(ignoreGone) : undefined,
-		// What a new task can follow: from what has just ended to next year's.
-		eventChoices: address.add
-			? await listEvents(ctx, { from: addDays(week.today, -30), to: addDays(week.today, 365) })
-			: []
+		saved: address.saved ? await findTask(ctx, address.saved) : undefined,
+		eventChoices: address.add ? await listAnchorChoices(ctx) : []
 	};
 };
 
@@ -96,7 +133,8 @@ export const actions: Actions = {
 		try {
 			created = await createTask(ctx, form.value);
 		} catch (e) {
-			return fail(422, { task: '', fields: refusal(e), values: typed(data) });
+			const { status, fields } = refusal(e);
+			return fail(status, { task: '', fields, values: typed(data) });
 		}
 		close(url, created);
 	},
@@ -113,13 +151,11 @@ export const actions: Actions = {
 		const id = submittedId(data);
 		const form = parseForm(taskPatch, data);
 		if (!form.ok) return fail(422, { task: id, fields: form.fields, values: form.values });
-		let updated: Task | undefined;
-		try {
-			updated = await updateTask(ctx, id, form.value).catch(ignoreGone);
-		} catch (e) {
-			return fail(422, { task: id, fields: refusal(e), values: typed(data) });
+		const { changed, refused } = await change(ctx, id, () => updateTask(ctx, id, form.value));
+		if (refused) {
+			return fail(refused.status, { task: id, fields: refused.fields, values: typed(data) });
 		}
-		close(url, updated);
+		close(url, changed);
 	},
 	reschedule: async ({ locals, request, url }) => {
 		const ctx = context(locals);
@@ -127,56 +163,38 @@ export const actions: Actions = {
 		const id = submittedId(data);
 		const form = parseForm(taskWindow, data);
 		if (!form.ok) return fail(422, { task: id, fields: form.fields, values: form.values });
-		close(url, await rescheduleTask(ctx, id, form.value).catch(ignoreGone));
+		const { changed, refused } = await change(ctx, id, () => rescheduleTask(ctx, id, form.value));
+		if (refused) return fail(refused.status, { refused: refused.message });
+		close(url, changed);
 	},
 	delete: async ({ locals, request, url }) => {
 		const ctx = context(locals);
-		await deleteTask(ctx, submittedId(await request.formData())).catch(ignoreGone);
+		const id = submittedId(await request.formData());
+		const { refused } = await change(ctx, id, () => deleteTask(ctx, id));
+		if (refused) return fail(refused.status, { refused: refused.message });
 		close(url);
 	},
-	complete: async ({ locals, request }) => {
-		const ctx = context(locals);
-		const id = submittedId(await request.formData());
-		const task = await completeTask(ctx, id).catch(ignoreGone);
-		return { message: task && `“${task.title}” is done.` };
-	},
-	skip: async ({ locals, request }) => {
-		const ctx = context(locals);
-		const task = await skipTask(ctx, submittedId(await request.formData())).catch(ignoreGone);
-		return { message: task && `“${task.title}” is skipped.` };
-	},
-	reopen: async ({ locals, request }) => {
-		const ctx = context(locals);
-		const task = await reopenTask(ctx, submittedId(await request.formData())).catch(ignoreGone);
-		return { message: task && `“${task.title}” is to do again.` };
-	},
+	complete: (event) => mark(event, completeTask, 'done'),
+	skip: (event) => mark(event, skipTask, 'skipped'),
+	reopen: (event) => mark(event, reopenTask, 'to do again'),
 	confirm: async ({ locals, request }) => {
 		const ctx = context(locals);
 		const data = await request.formData();
 		const id = submittedId(data);
-		const { date } = typed(data);
-		const form = parseForm(confirmation, data);
-		if (!form.ok) return eventProblem(id, form.fields, date);
 		try {
-			return { event: await confirmEvent(ctx, id, form.value) };
+			await confirmEvent(ctx, id, checkInput(confirmation, Object.fromEntries(data)));
 		} catch (e) {
-			return eventProblem(id, refusal(e), date);
+			return eventProblem(id, e, typed(data));
 		}
 	},
 	unconfirm: async ({ locals, request }) => {
 		const ctx = context(locals);
 		const data = await request.formData();
 		const id = submittedId(data);
-		const form = parseForm(confirmation.pick({ edge: true }), data);
-		if (!form.ok) return eventProblem(id, form.fields);
-		const { edge } = form.value;
 		try {
-			await updateEvent(ctx, id, {
-				actualStart: edge === 'end' ? undefined : null,
-				actualEnd: edge === 'start' ? undefined : null
-			});
+			await unconfirmEvent(ctx, id, checkInput(unconfirmation, Object.fromEntries(data)));
 		} catch (e) {
-			return eventProblem(id, refusal(e));
+			return eventProblem(id, e);
 		}
 	}
 };

@@ -25,4 +25,6 @@ export const confirmation = z.object({
 	date: plainDate.optional()
 });
 
+export const unconfirmation = confirmation.pick({ edge: true });
+
 export const eventRange = z.object({ from: plainDate, to: plainDate });

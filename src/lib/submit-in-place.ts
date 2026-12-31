@@ -14,7 +14,8 @@ export const submitInPlace: SubmitFunction = () => {
 			await goto(result.location, { reset: false, refreshAll: true });
 			return;
 		}
-		await update({ reset: false });
+		// A refusal can mean that what is on screen is out of date.
+		await update({ reset: false, refreshAll: true });
 		await tick();
 		formElement.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 	};

@@ -37,9 +37,7 @@ export async function weekView(ctx: Ctx, f: { areaId?: string } = {}): Promise<W
 		comingUp: open.filter(({ dueStart }) => dueStart > today),
 		recent,
 		events: events.filter(
-			(e) =>
-				(e.actualStart === null || e.actualEnd === null) &&
-				(areaId === undefined || e.subjectType === 'yard' || e.subjectId === areaId)
+			(e) => areaId === undefined || e.subjectType === 'yard' || e.subjectId === areaId
 		)
 	};
 }

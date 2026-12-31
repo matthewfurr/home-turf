@@ -10,7 +10,9 @@ import {
 	deleteEvent,
 	ensureYardEvents,
 	getEvent,
+	listAnchorChoices,
 	listEvents,
+	unconfirmEvent,
 	updateEvent
 } from './events';
 import { saveYard } from './yard';
@@ -447,4 +449,71 @@ describe('events', () => {
 		await deleteEvent(t.ctx(member), bloom.id);
 		expect(await listEvents(t.ctx(apiKey), year2027)).toEqual([]);
 	});
+});
+
+describe('unconfirmEvent', () => {
+	const confirmed = async () => {
+		const { id } = await createEvent(t.ctx(), camellia);
+		await confirmEvent(t.ctx(), id, { edge: 'start', date: '2027-01-15' });
+		await confirmEvent(t.ctx(), id, { edge: 'end', date: '2027-04-02' });
+		return id;
+	};
+
+	it('clears the one edge of a span', async () => {
+		expect(await unconfirmEvent(t.ctx(), await confirmed(), { edge: 'start' })).toMatchObject({
+			actualStart: null,
+			actualEnd: '2027-04-02'
+		});
+		expect(await unconfirmEvent(t.ctx(), await confirmed(), { edge: 'end' })).toMatchObject({
+			actualStart: '2027-01-15',
+			actualEnd: null
+		});
+	});
+
+	it('clears both', async () => {
+		expect(await unconfirmEvent(t.ctx(), await confirmed(), { edge: 'both' })).toMatchObject({
+			actualStart: null,
+			actualEnd: null
+		});
+	});
+
+	it.each(['start', 'end', 'both'] as const)(
+		'clears a one-day event whole, whichever edge is named: %s',
+		async (edge) => {
+			const day = { ...camellia, expectedEnd: camellia.expectedStart };
+			const { id } = await createEvent(t.ctx(), day);
+			await confirmEvent(t.ctx(), id, { edge: 'both', date: '2027-01-12' });
+			await unconfirmEvent(t.ctx(), id, { edge });
+			expect(await getEvent(t.ctx(), id)).toMatchObject({ actualStart: null, actualEnd: null });
+		}
+	);
+
+	it('is refused when what is expected would then be out of order', async () => {
+		const { id } = await createEvent(t.ctx(), camellia);
+		await confirmEvent(t.ctx(), id, { edge: 'both', date: '2027-01-02' });
+		await expect(unconfirmEvent(t.ctx(), id, { edge: 'start' })).rejects.toMatchObject({
+			code: 'invalid',
+			fields: { actualStart: "The start can't be after the end date, 2027-01-02." }
+		});
+	});
+
+	it('refuses an event that is not there', async () => {
+		await expect(unconfirmEvent(t.ctx(), 'x', { edge: 'both' })).rejects.toMatchObject({
+			code: 'not_found'
+		});
+	});
+});
+
+test('a new task can follow what ended in the last 30 days or starts within the next year', async () => {
+	// The yard has no profile here, so today is 2027-03-15.
+	for (const [title, day] of [
+		['31 days ago', '2027-02-12'],
+		['30 days ago', '2027-02-13'],
+		['In 365 days', '2028-03-14'],
+		['In 366 days', '2028-03-15']
+	]) {
+		await createEvent(t.ctx(), { title, expectedStart: day, expectedEnd: day });
+	}
+	const choices = await listAnchorChoices(t.ctx());
+	expect(choices.map(({ title }) => title)).toEqual(['30 days ago', 'In 365 days']);
 });

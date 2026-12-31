@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { dueWindow, edgeDate } from './anchor';
+import { describe, expect, it, test } from 'vitest';
+import { dueWindow, edgeDate, isOneDay } from './anchor';
 
 const bloom = {
 	expectedStart: '2027-01-10',
@@ -32,4 +32,9 @@ describe('dueWindow', () => {
 			dueEnd: '2026-12-27'
 		});
 	});
+});
+
+test('an event is one day by its expected dates', () => {
+	expect(isOneDay(bloom)).toBe(false);
+	expect(isOneDay({ ...bloom, expectedEnd: bloom.expectedStart })).toBe(true);
 });

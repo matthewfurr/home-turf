@@ -104,9 +104,11 @@ test('a task that was reopened counts once, by how it stands now', async () => {
 	expect(titles(dueNow)).toEqual(['Open again']);
 });
 
-test('events are the ones within a week of today with something left to confirm', async () => {
+test('events are the ones within a week of today, confirmed or not, by when they start', async () => {
 	await addEvent('Ended day 7', '2027-02-01', '2027-02-21');
 	await addEvent('Ended day 8', '2027-02-01', '2027-02-20');
+	const over = await addEvent('Confirmed over long ago', '2027-02-10', '2027-03-20');
+	await confirmEvent(ctx(), over.id, { edge: 'both', date: '2027-02-20' });
 	await addEvent('Starts day 7', '2027-03-07', '2027-04-01');
 	await addEvent('Starts day 8', '2027-03-08');
 	const half = await addEvent('Half confirmed', '2027-02-10', '2027-03-20');
@@ -118,7 +120,13 @@ test('events are the ones within a week of today with something left to confirm'
 	await confirmEvent(ctx(), early.id, { edge: 'start', date: '2027-02-27' });
 
 	const { events } = await weekView(ctx());
-	expect(titles(events)).toEqual(['Ended day 7', 'Half confirmed', 'Early', 'Starts day 7']);
+	expect(titles(events)).toEqual([
+		'Ended day 7',
+		'Half confirmed',
+		'Early',
+		'Confirmed',
+		'Starts day 7'
+	]);
 });
 
 test('an area narrows the tasks, and the events to its own and the whole yard’s', async () => {

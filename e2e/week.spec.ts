@@ -22,7 +22,11 @@ test.beforeAll(async () => {
 });
 test.afterEach(async () => {
 	await sql`delete from task where area_id = ${area.id}`;
-	await sql`update event set actual_start = null, actual_end = null where id = ${bloom.id}`;
+	await sql`
+		update event
+		set expected_start = ${addDays(today, -10)}, expected_end = ${addDays(today, 5)},
+			actual_start = null, actual_end = null
+		where id = ${bloom.id}`;
 });
 test.afterAll(async () => {
 	await sql`delete from event where id = ${bloom.id}`;
@@ -117,7 +121,8 @@ test('a task that follows an event moves when the event finishes', async ({ page
 	// It cannot have finished before it started, which it is expected to have done ten days ago.
 	await card.getByText('On another date').click();
 	await card.getByLabel('Date').fill(addDays(today, -20));
-	await card.getByRole('button', { name: 'Finished then' }).click();
+	await card.getByLabel('Finished').check();
+	await card.getByRole('button', { name: 'Save date' }).click();
 	await expect(card.getByLabel('Date')).toHaveAccessibleDescription(
 		/The end can't be before the start date/
 	);
@@ -129,12 +134,87 @@ test('a task that follows an event moves when the event finishes', async ({ page
 	await openList(page, 'Due now');
 	await expect(row(page, 'Trim the camellia')).toContainText('today');
 
-	// Confirming what is left takes the card off the list, but not before it can be undone.
+	// With nothing left to confirm the card stays, whatever else is done, so that it can be undone.
 	await card.getByRole('button', { name: 'Started today' }).click();
 	await expect(card.getByRole('button', { name: /^Undo/ })).toHaveCount(2);
+	await row(page, 'Trim the camellia').getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByRole('status')).toContainText('“Trim the camellia” is done.');
+	await expect(card.getByRole('button', { name: /^Undo/ })).toHaveCount(2);
+	await openList(page, 'Done');
+	await row(page, 'Trim the camellia').getByRole('button', { name: 'Reopen' }).click();
+	await page.reload();
+	await openList(page, 'Due now');
 	await card.getByRole('button', { name: 'Undo finished' }).click();
 	await expect(card.getByRole('button', { name: 'Finished today' })).toBeVisible();
 	await expect(row(page, 'Trim the camellia')).toHaveCount(0);
+});
+
+test('a refused change says why', async ({ page }) => {
+	const late = await seed('Weed', today);
+	const other = await seed('Stake', today);
+	// Confirmed as over before it was expected to start, so its start cannot be cleared first.
+	await sql`
+		update event
+		set expected_start = ${addDays(today, 3)},
+			actual_start = ${addDays(today, -5)}, actual_end = ${addDays(today, -4)}
+		where id = ${bloom.id}`;
+	await open(page);
+	const card = page.getByRole('article', { name: bloom.title });
+	await card.getByRole('button', { name: 'Undo started' }).click();
+	await expect(card.getByRole('alert')).toContainText("The start can't be after the end date");
+	await expect(card.getByRole('button', { name: /^Undo/ })).toHaveCount(2);
+
+	// Done on another device while this page was open.
+	await sql`update task set status = 'done', completed_on = ${today} where id = ${late}`;
+	await row(page, 'Weed').getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByRole('alert')).toHaveText('That task is already done.');
+	await expect(row(page, 'Weed')).toHaveCount(0);
+	await expectAccessible(page);
+
+	await page.getByRole('button', { name: 'More for Stake' }).click();
+	await page.getByRole('menuitem', { name: 'Reschedule' }).click();
+	await sql`update task set status = 'skipped' where id = ${other}`;
+	await row(page, 'Stake').getByRole('button', { name: 'Reschedule' }).click();
+	await expect(page.getByRole('alert')).toHaveText('That task is already skipped.');
+	await expect(row(page, 'Stake')).toHaveCount(0);
+});
+
+test('a refused edit is not lost, and a task that is gone just closes', async ({ page }) => {
+	const id = await seed('Weed', today);
+	const post = (fields: Record<string, string>) =>
+		page.request.post(`${address}&task=${id}&open=edit&/update`, {
+			form: { id, title: 'Weed again', notes: '', areaId: 'no-such-area', ...fields },
+			headers: { origin: 'http://localhost:4173', accept: 'text/html' }
+		});
+	const refused = await post({});
+	expect(refused.status()).toBe(404);
+	expect(await refused.text()).toContain('There is no such area.');
+
+	const gone = await post({ id: 'no-such-task', areaId: area.id });
+	expect(gone.status()).toBe(200);
+	expect(gone.url()).not.toContain('open=edit');
+});
+
+test('Enter in the date of a span confirms neither end', async ({ page }) => {
+	await open(page);
+	const card = page.getByRole('article', { name: bloom.title });
+	await card.getByText('On another date').click();
+	await card.getByLabel('Date').press('Enter');
+	await expect(card.getByRole('alert')).toHaveText('Choose what to confirm.');
+	await expect(card.getByRole('group', { name: 'What happened' })).toHaveAccessibleDescription(
+		'Choose what to confirm.'
+	);
+	await expectAccessible(page);
+
+	await card.getByLabel('Finished').check();
+	await card.getByLabel('Date').press('Enter');
+	await expect(card).toContainText('Finished today');
+	await expect(card.getByRole('button', { name: /^Undo/ })).toHaveCount(1);
+	// Only the start is left, so the date can only be for that.
+	await card.getByText('On another date').click();
+	await card.getByLabel('Date').fill(addDays(today, -1));
+	await card.getByRole('button', { name: 'Started then' }).click();
+	await expect(card.getByRole('button', { name: /^Undo/ })).toHaveCount(2);
 });
 
 test('the menu skips, reschedules, edits and deletes', async ({ page }) => {
@@ -195,7 +275,11 @@ test('everything works without JavaScript', async ({ browser }) => {
 		javaScriptEnabled: false
 	});
 	const page = await context.newPage();
-	await page.goto(address);
+	await page.goto(`${address}&add=1`);
+	await page.getByLabel('Title').fill('Rake');
+	await page.getByLabel('Title').press('Enter');
+	await expect(row(page, 'Rake')).toBeVisible();
+
 	await page.getByRole('link', { name: 'Add a task' }).click();
 	await page.getByLabel('After an event').check();
 	await page.getByLabel('Event', { exact: true }).selectOption(bloom.id);
@@ -217,7 +301,7 @@ test('everything works without JavaScript', async ({ browser }) => {
 	await feed.getByRole('button', { name: 'Reschedule' }).click();
 	await expect(feed).toContainText('Rescheduled by hand');
 	await feed.getByRole('button', { name: 'Skip' }).click();
-	await expect(page.getByText('Nothing due. Enjoy the yard.')).toBeVisible();
+	await expect(feed).toHaveCount(0);
 
 	await openList(page, 'Done');
 	await feed.getByRole('button', { name: 'Reopen' }).click();

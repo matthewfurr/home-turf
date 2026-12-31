@@ -10,12 +10,18 @@ function comingDay(day: PlainDate, today: PlainDate): string {
 	return away <= 6 ? weekday.format(new Date(day)) : formatDate(day, today);
 }
 
+/** Whether the last day of a task's window has passed. */
+export function isOverdue(task: Pick<Task, 'dueEnd'>, today: PlainDate): boolean {
+	return task.dueEnd < today;
+}
+
 /** When a task is due, in a few words, as seen from today. */
 export function dueText(task: Pick<Task, 'dueStart' | 'dueEnd'>, today: PlainDate): string {
 	const { dueStart, dueEnd } = task;
+	if (isOverdue(task, today)) {
+		const days = diffDays(dueEnd, today);
+		return `overdue by ${days} ${days === 1 ? 'day' : 'days'}`;
+	}
 	if (today < dueStart) return comingDay(dueStart, today);
-	if (today === dueEnd) return 'today';
-	if (today < dueEnd) return `until ${comingDay(dueEnd, today)}`;
-	const days = diffDays(dueEnd, today);
-	return `overdue by ${days} ${days === 1 ? 'day' : 'days'}`;
+	return today === dueEnd ? 'today' : `until ${comingDay(dueEnd, today)}`;
 }

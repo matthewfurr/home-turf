@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { dueText } from './due-text';
+import { dueText, isOverdue } from './due-text';
 
 // 2027-03-01 is a Monday.
 const today = '2027-03-01';
@@ -30,4 +30,9 @@ test.each([
 
 test('a weekday is still a weekday across a new year', () => {
 	expect(dueText({ dueStart: '2027-01-02', dueEnd: '2027-01-02' }, '2026-12-31')).toBe('Saturday');
+});
+
+test('a task is overdue from the day after its last', () => {
+	expect(isOverdue({ dueEnd: '2027-02-28' }, today)).toBe(true);
+	expect(isOverdue({ dueEnd: '2027-03-01' }, today)).toBe(false);
 });

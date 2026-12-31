@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
-import { monthDayInYear, type PlainDate } from '../../dates';
-import { confirmation, eventInput, eventPatch, eventRange } from '../../schemas/events';
+import { addDays, monthDayInYear, type PlainDate } from '../../dates';
+import {
+	confirmation,
+	eventInput,
+	eventPatch,
+	eventRange,
+	unconfirmation
+} from '../../schemas/events';
+import { isOneDay } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { area, event, task } from '../db/schema';
 import { checkInput } from '../forms';
@@ -102,10 +109,6 @@ function checkSpan(next: Dates, current?: Dates): void {
 	throw invalid(field, `The end can't be before the start date, ${start}.`);
 }
 
-function isOneDay(dates: Dates): boolean {
-	return dates.expectedStart === dates.expectedEnd;
-}
-
 /**
  * The one-day rule: a one-day event is confirmed whole, with one actual date held as both, or not at
  * all. What the patch says about either date goes for both. When it says nothing, a date held on one
@@ -187,6 +190,16 @@ export async function updateEvent(
 	});
 }
 
+type Edge = 'start' | 'end' | 'both';
+
+/** The patch that gives the named edge an actual date, or takes it away. */
+function actualDates(edge: Edge, date: PlainDate | null) {
+	return {
+		actualStart: edge === 'end' ? undefined : date,
+		actualEnd: edge === 'start' ? undefined : date
+	};
+}
+
 /**
  * Records that an event started, finished or, for a one-day event, happened. A one-day event takes
  * the date for both, whichever edge is named.
@@ -194,13 +207,23 @@ export async function updateEvent(
 export async function confirmEvent(
 	ctx: Ctx,
 	id: string,
-	input: { edge: 'start' | 'end' | 'both'; date?: PlainDate }
+	input: { edge: Edge; date?: PlainDate }
 ): Promise<YardEvent> {
 	const { edge, date = await yardToday(ctx) } = checkInput(confirmation, input);
-	return updateEvent(ctx, id, {
-		actualStart: edge === 'end' ? undefined : date,
-		actualEnd: edge === 'start' ? undefined : date
-	});
+	return updateEvent(ctx, id, actualDates(edge, date));
+}
+
+/**
+ * Takes a confirmation back, leaving what was expected. A one-day event loses its whole
+ * confirmation, whichever edge is named.
+ */
+export async function unconfirmEvent(
+	ctx: Ctx,
+	id: string,
+	input: { edge: Edge }
+): Promise<YardEvent> {
+	const { edge } = checkInput(unconfirmation, input);
+	return updateEvent(ctx, id, actualDates(edge, null));
 }
 
 /** Removes an event. Tasks that followed it keep the dates they have. */
@@ -241,6 +264,12 @@ export async function listEvents(
 		.where(and(lte(effectiveStart, to), gte(effectiveEnd, from)))
 		.orderBy(asc(effectiveStart), asc(event.title), asc(event.id));
 	return rows.map(toEvent);
+}
+
+/** The events a new task can follow: from what has lately ended to a year ahead. */
+export async function listAnchorChoices(ctx: Ctx): Promise<YardEvent[]> {
+	const today = await yardToday(ctx);
+	return listEvents(ctx, { from: addDays(today, -30), to: addDays(today, 365) });
 }
 
 const frostEvents = [

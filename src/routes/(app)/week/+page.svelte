@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { afterNavigate } from '$app/navigation';
 	import EventCard from '#lib/components/EventCard.svelte';
 	import TaskForm from '#lib/components/TaskForm.svelte';
@@ -9,8 +10,8 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { formatDateRange } from '#lib/dates.ts';
 	import { tools } from '#lib/shell/tools.ts';
-	import { edgeDate } from '#lib/tasks/anchor.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
+	import { isOverdue } from '#lib/tasks/due-text.ts';
 	import { readAddress, weekAction, weekHref, type TaskPanel, type WeekAddress } from './address';
 	import type { PageProps } from './$types';
 
@@ -37,7 +38,7 @@
 	});
 	const list = $derived(data.address.list);
 	const { label, tasks, empty } = $derived(lists[list]);
-	const overdue = $derived(tasks.filter(({ dueEnd }) => dueEnd < data.today).length);
+	const overdue = $derived(tasks.filter((task) => isOverdue(task, data.today)).length);
 	const summary = $derived(
 		{
 			due: `${tasks.length} ${tasks.length === 1 ? 'thing' : 'things'} to do${overdue ? `, ${overdue} overdue` : ''}`,
@@ -56,23 +57,24 @@
 
 	const message = $derived.by(() => {
 		if (form?.message) return form.message;
-		if (!data.saved) return '';
+		if (!data.saved || refused) return '';
 		const { title, dueStart, dueEnd } = data.saved;
 		return `“${title}” is saved, due ${formatDateRange(dueStart, dueEnd, data.today)}.`;
 	});
 
-	// An event with nothing left to confirm is no longer around now, but one that was only just
-	// confirmed stays until the page is left, so that it can be undone.
-	const events = $derived.by(() => {
-		const confirmed = form?.event;
-		if (!confirmed || data.events.some(({ id }) => id === confirmed.id)) return data.events;
-		return [...data.events, confirmed].sort((a, b) =>
-			edgeDate(a, 'start').localeCompare(edgeDate(b, 'start'))
-		);
+	// A refusal is shown where it was asked for. Here, if that is no longer on the page.
+	const refused = $derived.by(() => {
+		if (form?.refused) return form.refused;
+		const problem = form?.problem;
+		return data.events.some(({ id }) => id === problem?.event) ? undefined : problem?.message;
 	});
 
 	let heading = $state<HTMLElement>();
 	const focusHeading = () => heading?.focus({ preventScroll: true });
+
+	function bringIntoView(node: HTMLElement) {
+		node.scrollIntoView({ block: 'nearest' });
+	}
 
 	// Closing a form puts the keyboard back on what opened it, if that is still here.
 	afterNavigate(({ from, to }) => {
@@ -203,6 +205,21 @@
 						</Button>
 					</div>
 
+					{#if refused}
+						<p
+							role="alert"
+							class="mb-4 flex items-start gap-2 rounded-lg border-2 border-danger px-3 py-2 text-sm font-semibold wrap-anywhere text-danger-edge"
+							{@attach bringIntoView}
+						>
+							<TriangleAlertIcon
+								class="mt-0.5 size-4 shrink-0"
+								strokeWidth={2.5}
+								aria-hidden="true"
+							/>
+							{refused}
+						</p>
+					{/if}
+
 					<!-- Always here, so that a screen reader hears what is put in it. -->
 					<div role="status">
 						{#if message}
@@ -253,9 +270,9 @@
 					<h2 id="events-heading" class="mb-3 font-display text-lg font-extrabold xl:mt-1">
 						Happening around now
 					</h2>
-					{#if events.length}
+					{#if data.events.length}
 						<div class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-1">
-							{#each events as event (event.id)}
+							{#each data.events as event (event.id)}
 								<EventCard
 									{event}
 									today={data.today}
@@ -266,7 +283,7 @@
 							{/each}
 						</div>
 					{:else}
-						<p class="text-sm text-ink-soft">Nothing is waiting to be confirmed.</p>
+						<p class="text-sm text-ink-soft">Nothing within a week of today.</p>
 					{/if}
 				</section>
 			</div>

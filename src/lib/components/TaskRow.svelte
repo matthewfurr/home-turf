@@ -14,7 +14,7 @@
 	import type { Task } from '#lib/server/services/tasks.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
-	import { dueText } from '#lib/tasks/due-text.ts';
+	import { dueText, isOverdue } from '#lib/tasks/due-text.ts';
 	import TaskForm from './TaskForm.svelte';
 
 	type Panel = 'edit' | 'reschedule' | 'delete';
@@ -42,7 +42,7 @@
 	const id = $props.id();
 	const area = $derived(areas.find((a) => a.id === task.areaId));
 	const due = $derived(dueText(task, today));
-	const overdue = $derived(task.status === 'todo' && task.dueEnd < today);
+	const overdue = $derived(task.status === 'todo' && isOverdue(task, today));
 
 	let skipForm = $state<HTMLFormElement>();
 	// A chosen form takes the keyboard. Closing the menu must not take it back.
@@ -56,7 +56,8 @@
 
 	const mark: SubmitFunction = () => {
 		return async ({ update }) => {
-			await update({ navigate: false });
+			// Refused or not, the lists have to show how things stand.
+			await update({ navigate: false, refreshAll: true });
 			onmarked?.();
 		};
 	};

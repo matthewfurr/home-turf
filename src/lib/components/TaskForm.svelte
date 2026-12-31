@@ -110,6 +110,12 @@
 
 <form method="POST" {action} novalidate {@attach enhance(submitInPlace)} {@attach focusFirst}>
 	{#if task}<input type="hidden" name="id" value={task.id} />{/if}
+	{#if preview}
+		<noscript>
+			<!-- Enter uses a form's first button. This keeps that from being the preview. -->
+			<button type="submit" hidden>Add task</button>
+		</noscript>
+	{/if}
 	{#if errors.form}
 		<p role="alert" class="mb-4 font-bold text-destructive">{errors.form}</p>
 	{/if}

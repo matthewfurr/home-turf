@@ -9,6 +9,11 @@ export type Anchor = {
 	windowDays: number;
 };
 
+/** Whether an event is a single day. One that is has a single confirmation too, not one per edge. */
+export function isOneDay(e: Pick<YardEvent, 'expectedStart' | 'expectedEnd'>): boolean {
+	return e.expectedStart === e.expectedEnd;
+}
+
 /** The date of an event's edge: what happened if that is confirmed, what was expected if not. */
 export function edgeDate(
 	e: Pick<YardEvent, 'expectedStart' | 'expectedEnd' | 'actualStart' | 'actualEnd'>,
