@@ -1,0 +1,335 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, test } from 'vitest';
+import type { Actor } from '../context';
+import { area, event, yard } from '../db/schema';
+import { setupTestDb } from '../testing/db';
+import { archiveArea, createArea } from './areas';
+import {
+	confirmEvent,
+	createEvent,
+	deleteEvent,
+	ensureYardEvents,
+	getEvent,
+	listEvents,
+	updateEvent
+} from './events';
+import { saveYard } from './yard';
+
+const profile = {
+	name: 'Home',
+	placeName: 'Columbia, South Carolina',
+	latitude: 34.0,
+	longitude: -81.03,
+	timeZone: 'America/New_York',
+	hardinessZone: '8b',
+	lastSpringFrost: '03-20',
+	firstFallFrost: '11-10'
+};
+
+const member: Actor = { type: 'user', id: 'member', name: 'Jo', role: 'member' };
+const apiKey: Actor = { type: 'api_key', id: 'key', name: 'Script' };
+
+const year2027 = { from: '2027-01-01', to: '2027-12-31' };
+const camellia = {
+	title: 'Camellia bloom',
+	expectedStart: '2027-01-10',
+	expectedEnd: '2027-04-10'
+};
+
+let t: Awaited<ReturnType<typeof setupTestDb>>;
+
+beforeAll(async () => {
+	t = await setupTestDb();
+});
+beforeEach(async () => {
+	await t.db.delete(event);
+	await t.db.delete(area);
+	await t.db.delete(yard);
+});
+afterAll(async () => {
+	await t?.drop();
+});
+
+/** The 2027 event of a kind, from the list. */
+async function frost(kind: 'last_spring_frost' | 'first_fall_frost') {
+	return (await listEvents(t.ctx(), year2027)).find((e) => e.kind === kind)!;
+}
+
+describe('frost events', () => {
+	it('are made once for a year, from the profile', async () => {
+		await saveYard(t.ctx(), profile);
+		await ensureYardEvents(t.ctx(), 2027);
+		await ensureYardEvents(t.ctx(), 2027);
+		const evs = await listEvents(t.ctx(), year2027);
+		expect(evs.map((e) => [e.kind, e.expectedStart, e.expectedEnd])).toEqual([
+			['last_spring_frost', '2027-03-20', '2027-03-20'],
+			['first_fall_frost', '2027-11-10', '2027-11-10']
+		]);
+		expect(evs[0]).toEqual({
+			id: evs[0].id,
+			kind: 'last_spring_frost',
+			title: 'Last spring frost',
+			subjectType: 'yard',
+			subjectId: null,
+			expectedStart: '2027-03-20',
+			expectedEnd: '2027-03-20',
+			actualStart: null,
+			actualEnd: null
+		});
+		expect(evs[1].title).toBe('First fall frost');
+		expect(await t.db.$count(event)).toBe(4); // 2027, and 2028 from saving the yard
+	});
+
+	it('are not made before there is a yard', async () => {
+		await ensureYardEvents(t.ctx(), 2027);
+		expect(await t.db.$count(event)).toBe(0);
+	});
+
+	it("are made for this year and next by the yard's date when the yard is saved", async () => {
+		// Already 2028 in UTC, still 2027 in New York.
+		await saveYard(t.ctx(undefined, new Date('2028-01-01T03:00:00Z')), profile);
+		const evs = await listEvents(t.ctx(), { from: '2000-01-01', to: '2100-01-01' });
+		expect(evs.map((e) => e.expectedStart)).toEqual([
+			'2027-03-20',
+			'2027-11-10',
+			'2028-03-20',
+			'2028-11-10'
+		]);
+	});
+
+	test('a Feb 29 frost date lands on Feb 28 in a common year', async () => {
+		await saveYard(t.ctx(), { ...profile, lastSpringFrost: '02-29' });
+		await ensureYardEvents(t.ctx(), 2027);
+		await ensureYardEvents(t.ctx(), 2028);
+		const evs = await listEvents(t.ctx(), { from: '2027-01-01', to: '2028-12-31' });
+		expect(evs.filter((e) => e.kind === 'last_spring_frost').map((e) => e.expectedStart)).toEqual([
+			'2027-02-28',
+			'2028-02-29'
+		]);
+	});
+
+	test('changing the profile moves unconfirmed frost events only', async () => {
+		await saveYard(t.ctx(), profile);
+		const spring = await frost('last_spring_frost');
+		await confirmEvent(t.ctx(), spring.id, { edge: 'both', date: '2027-03-25' });
+
+		await saveYard(t.ctx(), { ...profile, lastSpringFrost: '03-10', firstFallFrost: '11-01' });
+
+		expect(await getEvent(t.ctx(), spring.id)).toMatchObject({
+			expectedStart: '2027-03-10',
+			expectedEnd: '2027-03-10',
+			actualStart: '2027-03-25',
+			actualEnd: '2027-03-25'
+		});
+		expect((await frost('first_fall_frost')).expectedStart).toBe('2027-11-01');
+		expect(await t.db.$count(event)).toBe(4);
+		// The confirmed one is still listed by the day it happened.
+		expect(await listEvents(t.ctx(), { from: '2027-03-25', to: '2027-03-25' })).toHaveLength(1);
+	});
+
+	it('leave earlier years alone when the profile changes', async () => {
+		await saveYard(t.ctx(), profile);
+		await saveYard(t.ctx(undefined, new Date('2028-03-15T16:00:00Z')), {
+			...profile,
+			lastSpringFrost: '03-10'
+		});
+		expect((await frost('last_spring_frost')).expectedStart).toBe('2027-03-20');
+	});
+
+	it('cannot be deleted, renamed, moved or given to an area', async () => {
+		await saveYard(t.ctx(), profile);
+		const spring = await frost('last_spring_frost');
+		const bed = await createArea(t.ctx(), { name: 'Front bed', kind: 'bed' });
+		await expect(deleteEvent(t.ctx(), spring.id)).rejects.toMatchObject({ code: 'invalid' });
+		for (const patch of [
+			{ title: 'Frost' },
+			{ expectedStart: '2027-03-01' },
+			{ expectedEnd: '2027-03-30' },
+			{ subjectType: 'area' as const, subjectId: bed.id }
+		]) {
+			await expect(updateEvent(t.ctx(), spring.id, patch)).rejects.toMatchObject({
+				code: 'invalid'
+			});
+		}
+		expect(await getEvent(t.ctx(), spring.id)).toEqual(spring);
+		// Sent back unchanged, they are no change.
+		const { title, expectedStart, expectedEnd } = spring;
+		expect(await updateEvent(t.ctx(), spring.id, { title, expectedStart, expectedEnd })).toEqual(
+			spring
+		);
+	});
+
+	test("'both' sets start and end", async () => {
+		await saveYard(t.ctx(), profile);
+		const spring = await frost('last_spring_frost');
+		const done = await confirmEvent(t.ctx(), spring.id, { edge: 'both', date: '2027-03-25' });
+		expect([done.actualStart, done.actualEnd]).toEqual(['2027-03-25', '2027-03-25']);
+	});
+
+	it('can have a confirmation cleared', async () => {
+		await saveYard(t.ctx(), profile);
+		const spring = await frost('last_spring_frost');
+		await confirmEvent(t.ctx(), spring.id, { edge: 'both', date: '2027-03-25' });
+		expect(await updateEvent(t.ctx(), spring.id, { actualStart: null, actualEnd: null })).toEqual(
+			spring
+		);
+	});
+});
+
+describe('events', () => {
+	it('can have the end confirmed, but not before the start', async () => {
+		const bloom = await createEvent(t.ctx(), camellia);
+		expect(bloom).toEqual({
+			...camellia,
+			id: bloom.id,
+			kind: 'custom',
+			subjectType: 'yard',
+			subjectId: null,
+			actualStart: null,
+			actualEnd: null
+		});
+		const done = await confirmEvent(t.ctx(), bloom.id, { edge: 'end', date: '2027-04-02' });
+		expect([done.actualStart, done.actualEnd]).toEqual([null, '2027-04-02']);
+		await expect(
+			confirmEvent(t.ctx(), bloom.id, { edge: 'end', date: '2027-01-05' })
+		).rejects.toMatchObject({
+			code: 'invalid', // before the (expected) start
+			message: "The end can't be before the start date, 2027-01-10."
+		});
+		expect(await getEvent(t.ctx(), bloom.id)).toEqual(done);
+	});
+
+	it('cannot have the start confirmed after the end', async () => {
+		const bloom = await createEvent(t.ctx(), camellia);
+		await expect(
+			confirmEvent(t.ctx(), bloom.id, { edge: 'start', date: '2027-04-11' })
+		).rejects.toMatchObject({
+			code: 'invalid',
+			message: "The start can't be after the end date, 2027-04-10."
+		});
+		await confirmEvent(t.ctx(), bloom.id, { edge: 'end', date: '2027-04-02' });
+		await expect(
+			confirmEvent(t.ctx(), bloom.id, { edge: 'start', date: '2027-04-03' })
+		).rejects.toMatchObject({
+			code: 'invalid',
+			message: "The start can't be after the end date, 2027-04-02."
+		});
+		const started = await confirmEvent(t.ctx(), bloom.id, { edge: 'start', date: '2027-04-02' });
+		expect(started.actualStart).toBe('2027-04-02');
+	});
+
+	it('takes a confirmation of both on any date', async () => {
+		const bloom = await createEvent(t.ctx(), camellia);
+		const done = await confirmEvent(t.ctx(), bloom.id, { edge: 'both', date: '2027-05-01' });
+		expect([done.actualStart, done.actualEnd]).toEqual(['2027-05-01', '2027-05-01']);
+	});
+
+	test("confirm with no date uses the yard's today", async () => {
+		await saveYard(t.ctx(), profile);
+		const bloom = await createEvent(t.ctx(), camellia);
+		const now = new Date('2027-03-01T03:30:00Z');
+		const done = await confirmEvent(t.ctx(undefined, now), bloom.id, { edge: 'both' });
+		expect(done.actualStart).toBe('2027-02-28');
+	});
+
+	it('refuses input that does not fit', async () => {
+		const bad = [
+			{ title: 'x', expectedStart: '2027-05-02', expectedEnd: '2027-05-01' },
+			{ title: '  ', expectedStart: '2027-05-01', expectedEnd: '2027-05-01' },
+			{ title: 'x', expectedStart: '2027-02-30', expectedEnd: '2027-05-01' },
+			{ title: 'x', expectedStart: '2027-05-01', expectedEnd: '2027-13-01' }
+		];
+		for (const input of bad) {
+			await expect(createEvent(t.ctx(), input)).rejects.toMatchObject({ code: 'invalid' });
+		}
+		const bloom = await createEvent(t.ctx(), camellia);
+		await expect(
+			confirmEvent(t.ctx(), bloom.id, { edge: 'end', date: '2027-02-30' })
+		).rejects.toMatchObject({ code: 'invalid' });
+		await expect(
+			updateEvent(t.ctx(), bloom.id, { actualStart: '2027-02-30' })
+		).rejects.toMatchObject({ code: 'invalid' });
+		await expect(
+			updateEvent(t.ctx(), bloom.id, { expectedEnd: '2027-01-09' })
+		).rejects.toMatchObject({ code: 'invalid' });
+		await expect(
+			listEvents(t.ctx(), { from: '2027-02-30', to: '2027-12-31' })
+		).rejects.toMatchObject({ code: 'invalid' });
+		expect(await t.db.$count(event)).toBe(1);
+	});
+
+	it('can be edited and deleted', async () => {
+		const bloom = await createEvent(t.ctx(), camellia);
+		const changed = await updateEvent(t.ctx(), bloom.id, {
+			title: ' Bloom ',
+			expectedEnd: '2027-04-20',
+			actualStart: undefined
+		});
+		expect(changed).toEqual({ ...bloom, title: 'Bloom', expectedEnd: '2027-04-20' });
+		await deleteEvent(t.ctx(), bloom.id);
+		await expect(getEvent(t.ctx(), bloom.id)).rejects.toMatchObject({ code: 'not_found' });
+		await expect(deleteEvent(t.ctx(), bloom.id)).rejects.toMatchObject({ code: 'not_found' });
+		await expect(updateEvent(t.ctx(), bloom.id, {})).rejects.toMatchObject({ code: 'not_found' });
+		await expect(confirmEvent(t.ctx(), bloom.id, { edge: 'both' })).rejects.toMatchObject({
+			code: 'not_found'
+		});
+	});
+
+	it('can belong to an area that is in use, and keeps it when the area is archived', async () => {
+		const bed = await createArea(t.ctx(), { name: 'Front bed', kind: 'bed' });
+		const forBed = { ...camellia, subjectType: 'area' as const, subjectId: bed.id };
+		const bloom = await createEvent(t.ctx(), forBed);
+		expect([bloom.subjectType, bloom.subjectId]).toEqual(['area', bed.id]);
+
+		await archiveArea(t.ctx(), bed.id);
+		await expect(createEvent(t.ctx(), forBed)).rejects.toMatchObject({ code: 'invalid' });
+		await expect(createEvent(t.ctx(), { ...forBed, subjectId: 'nope' })).rejects.toMatchObject({
+			code: 'not_found'
+		});
+		expect((await updateEvent(t.ctx(), bloom.id, { title: 'Bloom' })).subjectId).toBe(bed.id);
+
+		const moved = await updateEvent(t.ctx(), bloom.id, { subjectType: 'yard' });
+		expect([moved.subjectType, moved.subjectId]).toEqual(['yard', null]);
+		await expect(
+			updateEvent(t.ctx(), bloom.id, { subjectType: 'area', subjectId: bed.id })
+		).rejects.toMatchObject({ code: 'invalid' });
+	});
+
+	it('refuses a subject that does not match its type', async () => {
+		const bed = await createArea(t.ctx(), { name: 'Front bed', kind: 'bed' });
+		await expect(createEvent(t.ctx(), { ...camellia, subjectType: 'area' })).rejects.toMatchObject({
+			code: 'invalid'
+		});
+		await expect(createEvent(t.ctx(), { ...camellia, subjectId: bed.id })).rejects.toMatchObject({
+			code: 'invalid'
+		});
+	});
+
+	it('lists those whose effective dates overlap the range, by effective start', async () => {
+		const bloom = await createEvent(t.ctx(), camellia);
+		const later = await createEvent(t.ctx(), {
+			title: 'Later',
+			expectedStart: '2027-02-01',
+			expectedEnd: '2027-02-05'
+		});
+		const titles = async (from: string, to: string) =>
+			(await listEvents(t.ctx(), { from, to })).map((e) => e.title);
+
+		expect(await titles('2027-04-10', '2027-05-01')).toEqual(['Camellia bloom']);
+		expect(await titles('2027-04-11', '2027-05-01')).toEqual([]);
+		expect(await titles('2027-01-01', '2027-01-09')).toEqual([]);
+		expect(await titles('2027-01-01', '2027-12-31')).toEqual(['Camellia bloom', 'Later']);
+
+		await confirmEvent(t.ctx(), bloom.id, { edge: 'start', date: '2027-03-01' });
+		expect(await titles('2027-01-01', '2027-12-31')).toEqual(['Later', 'Camellia bloom']);
+		expect(await titles('2027-01-15', '2027-01-20')).toEqual([]);
+		await confirmEvent(t.ctx(), later.id, { edge: 'both', date: '2027-06-01' });
+		expect(await titles('2027-06-01', '2027-06-30')).toEqual(['Later']);
+	});
+
+	it('is open to a member and to an API key', async () => {
+		const bloom = await createEvent(t.ctx(member), camellia);
+		await confirmEvent(t.ctx(apiKey), bloom.id, { edge: 'end', date: '2027-04-02' });
+		await deleteEvent(t.ctx(member), bloom.id);
+		expect(await listEvents(t.ctx(apiKey), year2027)).toEqual([]);
+	});
+});

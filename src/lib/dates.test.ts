@@ -9,11 +9,23 @@ describe('addDays', () => {
 	test('lands on leap day', () => {
 		expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
 	});
+
+	test('counts calendar days across a change of the clocks', () => {
+		expect(addDays('2027-11-06', 2)).toBe('2027-11-08');
+	});
+
+	test('rolls over the end of a year', () => {
+		expect(addDays('2027-12-31', 1)).toBe('2028-01-01');
+	});
 });
 
 describe('diffDays', () => {
 	test('counts days from the first date to the second', () => {
 		expect(diffDays('2027-04-02', '2027-04-10')).toBe(8);
+	});
+
+	test('counts whole days across a change of the clocks', () => {
+		expect(diffDays('2027-03-13', '2027-03-15')).toBe(2);
 	});
 });
 
@@ -24,6 +36,10 @@ describe('todayInZone', () => {
 
 	test('is the new day after local midnight', () => {
 		expect(todayInZone(new Date('2027-03-01T05:30:00Z'), 'America/New_York')).toBe('2027-03-01');
+	});
+
+	test('follows daylight time', () => {
+		expect(todayInZone(new Date('2027-07-01T03:30:00Z'), 'America/New_York')).toBe('2027-06-30');
 	});
 });
 

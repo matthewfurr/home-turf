@@ -57,7 +57,8 @@ test('the owner invites someone, who joins as a member, and later removes them',
 	await expect(member).toHaveURL(/\/settings\/yard$/);
 	await expect(member.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 	await expect(member.getByRole('navigation', { name: 'Settings' }).getByRole('link')).toHaveText([
-		'Yard'
+		'Yard',
+		'Areas'
 	]);
 	await expect(member.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible();
 	await expectAccessible(member);

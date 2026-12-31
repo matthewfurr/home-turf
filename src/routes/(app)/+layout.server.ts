@@ -8,7 +8,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	const { actor } = locals;
 	if (!actor) redirect(303, '/login');
 	const ctx = { db, actor, now: new Date() };
-	const [today, yard] = await Promise.all([yardToday(ctx), getYard(ctx)]);
+	const yard = await getYard(ctx);
+	const today = await yardToday(ctx, yard);
 	return {
 		today,
 		zone: yard?.hardinessZone,

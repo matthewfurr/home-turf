@@ -4,6 +4,7 @@ import type { LayoutServerLoad } from './$types';
 export const load: LayoutServerLoad = ({ locals }) => {
 	const isOwner = locals.actor?.type === 'user' && locals.actor.role === 'owner';
 	const yard = { label: 'Yard', route: '/(app)/settings/yard' as const };
+	const areas = { label: 'Areas', route: '/(app)/settings/areas' as const };
 	const accounts = { label: 'Accounts', route: '/(app)/settings/accounts' as const };
-	return { settingsPages: isOwner ? [yard, accounts] : [yard] };
+	return { settingsPages: isOwner ? [yard, areas, accounts] : [yard, areas] };
 };
