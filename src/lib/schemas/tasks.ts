@@ -1,0 +1,78 @@
+import { z } from 'zod';
+import { plainDate } from './dates';
+
+export const taskStatuses = ['todo', 'done', 'skipped'] as const;
+export const taskOrigins = ['manual', 'rule', 'ai'] as const;
+
+const missingTitle = 'Enter a title.';
+const title = z
+	.string(missingTitle)
+	.trim()
+	.min(1, missingTitle)
+	.max(120, 'Use 120 characters or fewer.');
+const notes = z.string().trim().max(2000, 'Use 2,000 characters or fewer.');
+const areaId = z.string().nullable();
+
+function days(min: number, max: number, message: string) {
+	return z.number(message).int(message).min(min, message).max(max, message);
+}
+
+const anchor = z.object({
+	eventId: z.string('Choose an event.'),
+	edge: z.enum(['start', 'end'], 'Choose the start or the end of the event.'),
+	offsetDays: days(-730, 730, 'Use a whole number of days from -730 to 730.'),
+	windowDays: days(1, 366, 'Use a whole number of days from 1 to 366.').default(7)
+});
+
+function endsBeforeStart(w: { dueStart?: string; dueEnd?: string }): boolean {
+	return w.dueStart !== undefined && w.dueEnd !== undefined && w.dueEnd < w.dueStart;
+}
+const orderMessage = "The end can't be before the start.";
+
+export const taskInput = z
+	.object({
+		title,
+		notes: notes.optional(),
+		areaId: areaId.optional(),
+		origin: z.enum(taskOrigins, 'Choose where this came from.').optional(),
+		sourceUrl: z
+			.url({ protocol: /^https?$/, error: 'Enter a web address starting with http or https.' })
+			.nullable()
+			.optional(),
+		dueStart: plainDate.optional(),
+		dueEnd: plainDate.optional(),
+		anchor: anchor.optional()
+	})
+	// Either both dates or an anchor, and never some of each.
+	.refine(
+		(input) =>
+			input.anchor
+				? input.dueStart === undefined && input.dueEnd === undefined
+				: input.dueStart !== undefined && input.dueEnd !== undefined,
+		'Give either a start and end date, or an event to follow.'
+	)
+	.refine((input) => !endsBeforeStart(input), { path: ['dueEnd'], message: orderMessage });
+
+export const taskPatch = z.object({ title, notes, areaId }).partial();
+
+export const taskWindow = z
+	.object({ dueStart: plainDate, dueEnd: plainDate })
+	.refine((w) => !endsBeforeStart(w), { path: ['dueEnd'], message: orderMessage });
+
+export const completion = z.object({
+	on: plainDate.optional(),
+	details: z.record(z.string(), z.unknown()).optional()
+});
+
+export const taskFilter = z.object({
+	status: z.enum(taskStatuses, 'Choose a status.').optional(),
+	areaId: z.string().optional(),
+	from: plainDate.optional(),
+	to: plainDate.optional()
+});
+
+export const logFilter = z.object({
+	from: plainDate.optional(),
+	to: plainDate.optional(),
+	taskId: z.string().optional()
+});

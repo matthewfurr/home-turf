@@ -3,8 +3,9 @@ import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 import { monthDayInYear, type PlainDate } from '../../dates';
 import { confirmation, eventInput, eventPatch, eventRange } from '../../schemas/events';
 import { AppError, type Ctx } from '../context';
-import { area, event } from '../db/schema';
+import { area, event, task } from '../db/schema';
 import { checkInput } from '../forms';
+import { recomputeAnchoredTasks } from './tasks';
 import { getYard, yardToday } from './yard';
 
 export type EventKind = 'last_spring_frost' | 'first_fall_frost' | 'custom';
@@ -123,9 +124,10 @@ function keepWhole(next: Dates, patch: Partial<Dates>): void {
 	next.actualStart = next.actualEnd = dates[0] ?? null;
 }
 
-/** Moves what hangs off an event when its dates change. Nothing does yet: tasks will (Task 10). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function afterEventDatesChanged(ctx: Ctx, eventId: string): Promise<void> {}
+/** Moves what hangs off an event when its dates change. */
+export async function afterEventDatesChanged(ctx: Ctx, eventId: string): Promise<void> {
+	await recomputeAnchoredTasks(ctx, eventId);
+}
 
 /** Adds an event of the household's own. */
 export async function createEvent(ctx: Ctx, input: EventInput): Promise<YardEvent> {
@@ -201,10 +203,24 @@ export async function confirmEvent(
 	});
 }
 
+/** Removes an event. Tasks that followed it keep the dates they have. */
 export async function deleteEvent(ctx: Ctx, id: string): Promise<void> {
-	const { kind } = await getEvent(ctx, id);
-	if (kind !== 'custom') throw invalid('form', 'A frost date cannot be deleted.');
-	await ctx.db.delete(event).where(eq(event.id, id));
+	await ctx.db.transaction(async (tx) => {
+		// Held, so that no task can start following it while it goes.
+		const [current] = await tx.select().from(event).where(eq(event.id, id)).for('update');
+		if (!current) throw eventNotFound();
+		if (current.kind !== 'custom') throw invalid('form', 'A frost date cannot be deleted.');
+		await tx
+			.update(task)
+			.set({
+				anchorEventId: null,
+				anchorEdge: null,
+				anchorOffsetDays: null,
+				anchorWindowDays: null
+			})
+			.where(eq(task.anchorEventId, id));
+		await tx.delete(event).where(eq(event.id, id));
+	});
 }
 
 export async function getEvent(ctx: Ctx, id: string): Promise<YardEvent> {
@@ -234,32 +250,36 @@ const frostEvents = [
 
 /**
  * Makes a year's two frost events, or moves their expected dates to the yard profile's. Confirmed
- * dates are left alone. Without a yard there is nothing to make them from.
+ * dates are left alone. Without a yard there is nothing to make them from. All of it happens or none
+ * does, the moving of tasks included.
  */
 export async function ensureYardEvents(ctx: Ctx, year: number): Promise<void> {
-	const profile = await getYard(ctx);
-	if (!profile) return;
+	await ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const profile = await getYard(inTx);
+		if (!profile) return;
 
-	for (const { kind, title, field } of frostEvents) {
-		const day = monthDayInYear(profile[field], year);
-		// Returns a row only if one was made or moved.
-		const changed = await ctx.db
-			.insert(event)
-			.values({
-				id: randomUUID(),
-				kind,
-				title,
-				year,
-				subjectType: 'yard',
-				expectedStart: day,
-				expectedEnd: day
-			})
-			.onConflictDoUpdate({
-				target: [event.kind, event.year],
-				set: { expectedStart: day, expectedEnd: day },
-				setWhere: sql`${event.expectedStart} <> excluded.expected_start`
-			})
-			.returning({ id: event.id });
-		for (const { id } of changed) await afterEventDatesChanged(ctx, id);
-	}
+		for (const { kind, title, field } of frostEvents) {
+			const day = monthDayInYear(profile[field], year);
+			// Returns a row only if one was made or moved.
+			const changed = await tx
+				.insert(event)
+				.values({
+					id: randomUUID(),
+					kind,
+					title,
+					year,
+					subjectType: 'yard',
+					expectedStart: day,
+					expectedEnd: day
+				})
+				.onConflictDoUpdate({
+					target: [event.kind, event.year],
+					set: { expectedStart: day, expectedEnd: day },
+					setWhere: sql`${event.expectedStart} <> excluded.expected_start`
+				})
+				.returning({ id: event.id });
+			for (const { id } of changed) await afterEventDatesChanged(inTx, id);
+		}
+	});
 }

@@ -1,10 +1,13 @@
 // Every table, for Drizzle and its migrations. Better Auth's are generated in their own file.
 import { sql } from 'drizzle-orm';
 import {
+	boolean,
 	check,
 	date,
 	doublePrecision,
+	index,
 	integer,
+	jsonb,
 	pgTable,
 	text,
 	timestamp,
@@ -79,4 +82,61 @@ export const event = pgTable(
 			sql`coalesce(${table.actualEnd}, ${table.expectedEnd}) >= coalesce(${table.actualStart}, ${table.expectedStart})`
 		)
 	]
+);
+
+/** One thing to do in the yard. */
+export const task = pgTable(
+	'task',
+	{
+		id: text('id').primaryKey(),
+		title: text('title').notNull(),
+		notes: text('notes').notNull(),
+		areaId: text('area_id').references(() => area.id),
+		dueStart: date('due_start', { mode: 'string' }).notNull(),
+		dueEnd: date('due_end', { mode: 'string' }).notNull(),
+		status: text('status', { enum: ['todo', 'done', 'skipped'] }).notNull(),
+		origin: text('origin', { enum: ['manual', 'rule', 'ai'] }).notNull(),
+		sourceUrl: text('source_url'),
+		// The anchor: an event's edge the window is worked out from. All four, or none.
+		anchorEventId: text('anchor_event_id').references(() => event.id),
+		anchorEdge: text('anchor_edge', { enum: ['start', 'end'] }),
+		anchorOffsetDays: integer('anchor_offset_days'),
+		anchorWindowDays: integer('anchor_window_days'),
+		// Rescheduled by hand, so it no longer moves with its event.
+		pinned: boolean('pinned').notNull().default(false),
+		completedOn: date('completed_on', { mode: 'string' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull()
+	},
+	(table) => [
+		check('task_window_ordered', sql`${table.dueEnd} >= ${table.dueStart}`),
+		check(
+			'task_anchor_whole',
+			sql`num_nonnulls(${table.anchorEventId}, ${table.anchorEdge}, ${table.anchorOffsetDays}, ${table.anchorWindowDays}) in (0, 4)`
+		),
+		index('task_anchor_event').on(table.anchorEventId),
+		index('task_due').on(table.dueStart)
+	]
+);
+
+/**
+ * A record that something was done. It copies what it needs of the actor and the task, so it still
+ * reads after either is gone.
+ */
+export const logEntry = pgTable(
+	'log_entry',
+	{
+		id: text('id').primaryKey(),
+		// Orders entries written at the same instant.
+		sequence: integer('sequence').generatedAlwaysAsIdentity(),
+		taskId: text('task_id').references(() => task.id, { onDelete: 'set null' }),
+		taskTitle: text('task_title').notNull(),
+		action: text('action', { enum: ['done', 'skipped', 'reopened'] }).notNull(),
+		actorType: text('actor_type', { enum: ['user', 'api_key', 'system'] }).notNull(),
+		actorId: text('actor_id'),
+		actorName: text('actor_name').notNull(),
+		occurredOn: date('occurred_on', { mode: 'string' }).notNull(),
+		details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull()
+	},
+	(table) => [index('log_entry_task').on(table.taskId)]
 );

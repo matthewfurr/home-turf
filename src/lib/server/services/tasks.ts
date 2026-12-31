@@ -1,0 +1,305 @@
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import type { PlainDate } from '../../dates';
+import { completion, taskFilter, taskInput, taskPatch, taskWindow } from '../../schemas/tasks';
+import { dueWindow, type Anchor } from '../../tasks/anchor';
+import { AppError, type Ctx } from '../context';
+import { area, event, task } from '../db/schema';
+import { checkInput } from '../forms';
+import { addLogEntry, type LogEntry } from './log';
+import { yardToday } from './yard';
+
+export type TaskStatus = 'todo' | 'done' | 'skipped';
+export type TaskOrigin = 'manual' | 'rule' | 'ai';
+export type Task = {
+	id: string;
+	title: string;
+	notes: string;
+	areaId: string | null;
+	dueStart: PlainDate;
+	dueEnd: PlainDate;
+	status: TaskStatus;
+	origin: TaskOrigin;
+	sourceUrl: string | null;
+	anchor: Anchor | null;
+	pinned: boolean;
+	completedOn: PlainDate | null;
+};
+export type TaskInput = {
+	title: string;
+	notes?: string;
+	areaId?: string | null;
+	origin?: TaskOrigin;
+	sourceUrl?: string | null;
+} & ({ dueStart: PlainDate; dueEnd: PlainDate } | { anchor: Anchor });
+
+type Row = typeof task.$inferSelect;
+
+function taskNotFound(): AppError {
+	return new AppError('not_found', 'There is no such task.');
+}
+
+/** The table keeps the four anchor columns all set or all empty. */
+function toAnchor(row: Row): Anchor | null {
+	const { anchorEventId, anchorEdge, anchorOffsetDays, anchorWindowDays } = row;
+	if (anchorEventId === null) return null;
+	return {
+		eventId: anchorEventId,
+		edge: anchorEdge!,
+		offsetDays: anchorOffsetDays!,
+		windowDays: anchorWindowDays!
+	};
+}
+
+function toTask(row: Row): Task {
+	const { id, title, notes, areaId, dueStart, dueEnd } = row;
+	const { status, origin, sourceUrl, pinned, completedOn } = row;
+	return {
+		id,
+		title,
+		notes,
+		areaId,
+		dueStart,
+		dueEnd,
+		status,
+		origin,
+		sourceUrl,
+		anchor: toAnchor(row),
+		pinned,
+		completedOn
+	};
+}
+
+/** Only an area that is in use takes a task. */
+async function checkArea(ctx: Ctx, areaId: string): Promise<void> {
+	const [found] = await ctx.db
+		.select({ archivedAt: area.archivedAt })
+		.from(area)
+		.where(eq(area.id, areaId));
+	if (!found) throw new AppError('not_found', 'There is no such area.');
+	if (found.archivedAt) {
+		const message = 'That area is archived.';
+		throw new AppError('invalid', message, { areaId: message });
+	}
+}
+
+/**
+ * The event a task follows, held until the transaction ends so that its dates cannot change between
+ * working out a window from them and storing it.
+ */
+async function holdEvent(ctx: Ctx, eventId: string) {
+	const [row] = await ctx.db.select().from(event).where(eq(event.id, eventId)).for('share');
+	if (!row) throw new AppError('not_found', 'There is no such event.');
+	return row;
+}
+
+/** A task's row, held so that two changes at once cannot both act on the same status. */
+async function holdTask(ctx: Ctx, id: string): Promise<Row> {
+	const [row] = await ctx.db.select().from(task).where(eq(task.id, id)).for('update');
+	if (!row) throw taskNotFound();
+	return row;
+}
+
+async function changeTask(ctx: Ctx, id: string, changes: Partial<Row>): Promise<Task> {
+	const [row] = await ctx.db.update(task).set(changes).where(eq(task.id, id)).returning();
+	if (!row) throw taskNotFound();
+	return toTask(row);
+}
+
+export async function createTask(ctx: Ctx, input: TaskInput): Promise<Task> {
+	const parsed = checkInput(taskInput, input);
+	const { title, notes = '', areaId = null, origin = 'manual', sourceUrl = null, anchor } = parsed;
+
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		if (areaId !== null) await checkArea(inTx, areaId);
+		// The schema has made sure of both dates when there is no anchor.
+		const window = anchor
+			? dueWindow(await holdEvent(inTx, anchor.eventId), anchor)
+			: { dueStart: parsed.dueStart!, dueEnd: parsed.dueEnd! };
+		const [row] = await tx
+			.insert(task)
+			.values({
+				id: randomUUID(),
+				title,
+				notes,
+				areaId,
+				...window,
+				status: 'todo',
+				origin,
+				sourceUrl,
+				anchorEventId: anchor?.eventId,
+				anchorEdge: anchor?.edge,
+				anchorOffsetDays: anchor?.offsetDays,
+				anchorWindowDays: anchor?.windowDays,
+				createdAt: ctx.now
+			})
+			.returning();
+		return toTask(row);
+	});
+}
+
+/** Changes what a task says and where it is. Its dates change through `rescheduleTask`. */
+export async function updateTask(
+	ctx: Ctx,
+	id: string,
+	patch: Partial<Pick<Task, 'title' | 'notes' | 'areaId'>>
+): Promise<Task> {
+	const changes = checkInput(taskPatch, patch);
+	// An update has to set something.
+	if (Object.values(changes).every((value) => value === undefined)) return getTask(ctx, id);
+
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const current = await holdTask(inTx, id);
+		// A task keeps an area that has since been archived, so only a new one is checked.
+		if (changes.areaId && changes.areaId !== current.areaId) {
+			await checkArea(inTx, changes.areaId);
+		}
+		return changeTask(inTx, id, changes);
+	});
+}
+
+/** Moves a task by hand. From then on it stays where it was put, whatever its event does. */
+export async function rescheduleTask(
+	ctx: Ctx,
+	id: string,
+	w: { dueStart: PlainDate; dueEnd: PlainDate }
+): Promise<Task> {
+	return changeTask(ctx, id, { ...checkInput(taskWindow, w), pinned: true });
+}
+
+/** Marks a task that is still to do as done or skipped, and logs it. */
+async function closeTask(
+	ctx: Ctx,
+	id: string,
+	action: Extract<LogEntry['action'], 'done' | 'skipped'>,
+	occurredOn: PlainDate,
+	details?: LogEntry['details']
+): Promise<Task> {
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const current = await holdTask(inTx, id);
+		if (current.status !== 'todo') {
+			throw new AppError('conflict', `That task is already ${current.status}.`);
+		}
+		const completedOn = action === 'done' ? occurredOn : null;
+		const closed = await changeTask(inTx, id, { status: action, completedOn });
+		await addLogEntry(inTx, {
+			taskId: id,
+			taskTitle: current.title,
+			action,
+			occurredOn,
+			details
+		});
+		return closed;
+	});
+}
+
+/** Done today where the yard is, unless an earlier day is given. */
+export async function completeTask(
+	ctx: Ctx,
+	id: string,
+	opts: { on?: PlainDate; details?: Record<string, unknown> } = {}
+): Promise<Task> {
+	const { on, details } = checkInput(completion, opts);
+	const today = await yardToday(ctx);
+	if (on !== undefined && on > today) {
+		const message = "A task can't be done on a day that hasn't come.";
+		throw new AppError('invalid', message, { on: message });
+	}
+	return closeTask(ctx, id, 'done', on ?? today, details);
+}
+
+export async function skipTask(ctx: Ctx, id: string): Promise<Task> {
+	return closeTask(ctx, id, 'skipped', await yardToday(ctx));
+}
+
+/**
+ * Puts a done or skipped task back to do. One that follows an event, and was not moved by hand,
+ * takes the event's dates as they are now: it did not move while it was closed.
+ */
+export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
+	const occurredOn = await yardToday(ctx);
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		// The event before the task, the order a change to the event takes them in.
+		const { anchor } = await getTask(inTx, id);
+		const followed = anchor && (await holdEvent(inTx, anchor.eventId));
+		const current = await holdTask(inTx, id);
+		if (current.status === 'todo') {
+			throw new AppError('conflict', 'That task is still to do.');
+		}
+		const window = followed && !current.pinned ? dueWindow(followed, anchor) : {};
+		const reopened = await changeTask(inTx, id, {
+			status: 'todo',
+			completedOn: null,
+			...window
+		});
+		await addLogEntry(inTx, {
+			taskId: id,
+			taskTitle: current.title,
+			action: 'reopened',
+			occurredOn
+		});
+		return reopened;
+	});
+}
+
+/** Removes a task. What the log says about it stays. */
+export async function deleteTask(ctx: Ctx, id: string): Promise<void> {
+	const [row] = await ctx.db.delete(task).where(eq(task.id, id)).returning({ id: task.id });
+	if (!row) throw taskNotFound();
+}
+
+export async function getTask(ctx: Ctx, id: string): Promise<Task> {
+	const [row] = await ctx.db.select().from(task).where(eq(task.id, id));
+	if (!row) throw taskNotFound();
+	return toTask(row);
+}
+
+/** The soonest due first. `from` and `to` keep the tasks whose window overlaps them, both counted. */
+export async function listTasks(
+	ctx: Ctx,
+	f: { status?: TaskStatus; areaId?: string; from?: PlainDate; to?: PlainDate } = {}
+): Promise<Task[]> {
+	const { status, areaId, from, to } = checkInput(taskFilter, f);
+	const rows = await ctx.db
+		.select()
+		.from(task)
+		.where(
+			and(
+				status === undefined ? undefined : eq(task.status, status),
+				areaId === undefined ? undefined : eq(task.areaId, areaId),
+				from === undefined ? undefined : gte(task.dueEnd, from),
+				to === undefined ? undefined : lte(task.dueStart, to)
+			)
+		)
+		.orderBy(asc(task.dueStart), asc(task.dueEnd), asc(task.createdAt), asc(task.id));
+	return rows.map(toTask);
+}
+
+/**
+ * Moves the tasks that follow an event to where its dates now put them, and says how many moved.
+ * Done, skipped and hand-rescheduled tasks stay. Called with a transaction, it is part of it.
+ */
+export async function recomputeAnchoredTasks(ctx: Ctx, eventId: string): Promise<number> {
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const followed = await holdEvent(inTx, eventId);
+		const rows = await tx
+			.select()
+			.from(task)
+			.where(and(eq(task.anchorEventId, eventId), eq(task.status, 'todo'), eq(task.pinned, false)))
+			.for('update');
+
+		let moved = 0;
+		for (const row of rows) {
+			const window = dueWindow(followed, toAnchor(row)!);
+			if (window.dueStart === row.dueStart && window.dueEnd === row.dueEnd) continue;
+			await changeTask(inTx, row.id, window);
+			moved++;
+		}
+		return moved;
+	});
+}
