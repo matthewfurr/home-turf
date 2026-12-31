@@ -44,6 +44,11 @@ export default defineConfig(
 		rules: { 'svelte/no-navigation-without-resolve': 'off' }
 	},
 	{
+		// Plain scripts, outside the TypeScript project.
+		files: ['scripts/**/*.js'],
+		extends: [ts.configs.disableTypeChecked]
+	},
+	{
 		// Override or add rule settings here, such as:
 		// 'svelte/button-has-type': 'error'
 		rules: {}
