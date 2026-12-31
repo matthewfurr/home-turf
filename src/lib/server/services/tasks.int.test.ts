@@ -108,7 +108,7 @@ describe('anchored tasks', () => {
 	});
 
 	it('have a week when no window is given', async () => {
-		const anchor = { eventId: bloom.id, edge: 'start', offsetDays: 3 } as Anchor;
+		const anchor = { eventId: bloom.id, edge: 'start' as const, offsetDays: 3 };
 		const one = await createTask(t.ctx(), { title: 'Look', anchor });
 		expect([one.dueStart, one.dueEnd]).toEqual(['2027-01-13', '2027-01-19']);
 		expect(one.anchor?.windowDays).toBe(7);
@@ -191,6 +191,28 @@ describe('anchored tasks', () => {
 		expect([reopened.dueStart, reopened.dueEnd]).toEqual(['2027-04-02', '2027-04-22']);
 		await reopenTask(t.ctx(), pinned.id);
 		expect(await due(pinned.id)).toEqual(['2027-04-20', '2027-04-25']);
+	});
+
+	test('reopening a task whose event is being deleted leaves it on its dates', async () => {
+		const trim = await trimCamellia();
+		await completeTask(t.ctx(), trim.id);
+		const reopened = await t.db.transaction(async (tx) => {
+			await deleteEvent({ ...t.ctx(), db: tx }, bloom.id);
+			// It reads the anchor as it was, then waits on the event until the delete commits.
+			const pending = reopenTask(t.ctx(), trim.id);
+			pending.catch(() => {});
+			await expect
+				.poll(async () => {
+					const waiting = await t.db.execute(sql`
+						select 1 from pg_stat_activity
+						where datname = current_database() and wait_event_type = 'Lock'`);
+					return waiting.length;
+				})
+				.toBe(1);
+			return { pending };
+		});
+		expect(await reopened.pending).toEqual({ ...trim, anchor: null });
+		expect(await actions(trim.id)).toEqual(['done', 'reopened']);
 	});
 
 	it('are counted when they move', async () => {
@@ -336,6 +358,17 @@ describe('completing, skipping and reopening', () => {
 		expect(await actions(one.id)).toEqual(['done']);
 	});
 
+	it.each(['done', 'skipped'] as const)('will not reschedule a %s task', async (status) => {
+		const trim = await trimCamellia();
+		await (status === 'done' ? completeTask : skipTask)(t.ctx(), trim.id);
+		const window = { dueStart: '2027-04-20', dueEnd: '2027-04-25' };
+		await expect(rescheduleTask(t.ctx(), trim.id, window)).rejects.toMatchObject({
+			code: 'conflict'
+		});
+		const completedOn = status === 'done' ? '2027-03-15' : null;
+		expect(await getTask(t.ctx(), trim.id)).toEqual({ ...trim, status, completedOn });
+	});
+
 	it('keeps the log, with the title of the time, when a task is renamed or deleted', async () => {
 		const one = await createTask(t.ctx(), mow);
 		await completeTask(t.ctx(), one.id);
@@ -394,11 +427,28 @@ describe('tasks', () => {
 		expect((await updateTask(t.ctx(), one.id, { title: 'Weed', areaId: bed.id })).areaId).toBe(
 			bed.id
 		);
-		for (const areaId of [bed.id, 'nope']) {
-			const code = areaId === 'nope' ? 'not_found' : 'invalid';
-			await expect(createTask(t.ctx(), { ...mow, areaId })).rejects.toMatchObject({ code });
-			await expect(updateTask(t.ctx(), other.id, { areaId })).rejects.toMatchObject({ code });
-		}
+		await expect(createTask(t.ctx(), { ...mow, areaId: bed.id })).rejects.toMatchObject({
+			code: 'invalid'
+		});
+		await expect(updateTask(t.ctx(), other.id, { areaId: bed.id })).rejects.toMatchObject({
+			code: 'invalid'
+		});
+	});
+
+	it.each(['nope', ' ', 'no\u0000pe'])('has no area %j to go in', async (areaId) => {
+		const one = await createTask(t.ctx(), mow);
+		const refused = { name: 'AppError', code: 'not_found' };
+		await expect(createTask(t.ctx(), { ...mow, areaId })).rejects.toMatchObject(refused);
+		await expect(updateTask(t.ctx(), one.id, { areaId })).rejects.toMatchObject(refused);
+		expect(await listTasks(t.ctx())).toEqual([one]);
+	});
+
+	it("reads an empty area as none, as a form's 'No area' sends it", async () => {
+		const bed = await createArea(t.ctx(), { name: 'Front bed', kind: 'bed' });
+		expect((await createTask(t.ctx(), { ...mow, areaId: '' })).areaId).toBeNull();
+		const one = await createTask(t.ctx(), { ...mow, areaId: bed.id });
+		expect((await updateTask(t.ctx(), one.id, { areaId: '' })).areaId).toBeNull();
+		expect((await updateTask(t.ctx(), one.id, { areaId: '' })).areaId).toBeNull();
 	});
 
 	test('bad input is refused', async () => {

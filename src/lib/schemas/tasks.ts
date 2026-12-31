@@ -11,7 +11,11 @@ const title = z
 	.min(1, missingTitle)
 	.max(120, 'Use 120 characters or fewer.');
 const notes = z.string().trim().max(2000, 'Use 2,000 characters or fewer.');
-const areaId = z.string().nullable();
+// A form's "No area" option sends an empty string.
+const areaId = z
+	.string()
+	.nullable()
+	.transform((id) => id || null);
 
 function days(min: number, max: number, message: string) {
 	return z.number(message).int(message).min(min, message).max(max, message);

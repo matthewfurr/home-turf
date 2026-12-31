@@ -31,7 +31,10 @@ export type TaskInput = {
 	areaId?: string | null;
 	origin?: TaskOrigin;
 	sourceUrl?: string | null;
-} & ({ dueStart: PlainDate; dueEnd: PlainDate } | { anchor: Anchor });
+} & (
+	| { dueStart: PlainDate; dueEnd: PlainDate }
+	| { anchor: Omit<Anchor, 'windowDays'> & { windowDays?: number } }
+);
 
 type Row = typeof task.$inferSelect;
 
@@ -72,10 +75,10 @@ function toTask(row: Row): Task {
 
 /** Only an area that is in use takes a task. */
 async function checkArea(ctx: Ctx, areaId: string): Promise<void> {
-	const [found] = await ctx.db
-		.select({ archivedAt: area.archivedAt })
-		.from(area)
-		.where(eq(area.id, areaId));
+	// Postgres refuses a NUL in text, so no area's id has one and asking would only fail.
+	const [found] = areaId.includes('\0')
+		? []
+		: await ctx.db.select({ archivedAt: area.archivedAt }).from(area).where(eq(area.id, areaId));
 	if (!found) throw new AppError('not_found', 'There is no such area.');
 	if (found.archivedAt) {
 		const message = 'That area is archived.';
@@ -85,10 +88,16 @@ async function checkArea(ctx: Ctx, areaId: string): Promise<void> {
 
 /**
  * The event a task follows, held until the transaction ends so that its dates cannot change between
- * working out a window from them and storing it.
+ * working out a window from them and storing it. Undefined if there is none.
  */
-async function holdEvent(ctx: Ctx, eventId: string) {
+async function findHeldEvent(ctx: Ctx, eventId: string) {
 	const [row] = await ctx.db.select().from(event).where(eq(event.id, eventId)).for('share');
+	return row;
+}
+
+/** The same, for an event that has to be there. */
+async function holdEvent(ctx: Ctx, eventId: string) {
+	const row = await findHeldEvent(ctx, eventId);
 	if (!row) throw new AppError('not_found', 'There is no such event.');
 	return row;
 }
@@ -153,20 +162,31 @@ export async function updateTask(
 		const inTx = { ...ctx, db: tx };
 		const current = await holdTask(inTx, id);
 		// A task keeps an area that has since been archived, so only a new one is checked.
-		if (changes.areaId && changes.areaId !== current.areaId) {
+		if (changes.areaId != null && changes.areaId !== current.areaId) {
 			await checkArea(inTx, changes.areaId);
 		}
 		return changeTask(inTx, id, changes);
 	});
 }
 
-/** Moves a task by hand. From then on it stays where it was put, whatever its event does. */
+/**
+ * Moves a task that is still to do by hand. From then on it stays where it was put, whatever its
+ * event does.
+ */
 export async function rescheduleTask(
 	ctx: Ctx,
 	id: string,
 	w: { dueStart: PlainDate; dueEnd: PlainDate }
 ): Promise<Task> {
-	return changeTask(ctx, id, { ...checkInput(taskWindow, w), pinned: true });
+	const window = checkInput(taskWindow, w);
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const current = await holdTask(inTx, id);
+		if (current.status !== 'todo') {
+			throw new AppError('conflict', `That task is already ${current.status}.`);
+		}
+		return changeTask(inTx, id, { ...window, pinned: true });
+	});
 }
 
 /** Marks a task that is still to do as done or skipped, and logs it. */
@@ -225,7 +245,8 @@ export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 		const inTx = { ...ctx, db: tx };
 		// The event before the task, the order a change to the event takes them in.
 		const { anchor } = await getTask(inTx, id);
-		const followed = anchor && (await holdEvent(inTx, anchor.eventId));
+		// An event deleted since the task was read leaves it unanchored, on the dates it has.
+		const followed = anchor && (await findHeldEvent(inTx, anchor.eventId));
 		const current = await holdTask(inTx, id);
 		if (current.status === 'todo') {
 			throw new AppError('conflict', 'That task is still to do.');
