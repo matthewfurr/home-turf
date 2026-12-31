@@ -24,7 +24,7 @@ test('the owner invites someone, who joins as a member, and later removes them',
 	browser
 }) => {
 	await page.goto('/settings');
-	await expect(page).toHaveURL(/\/settings\/accounts$/);
+	await expect(page).toHaveURL(/\/settings\/yard$/);
 	await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 	const link = await createInviteLink(page);
 	expect(link).toMatch(/^http:\/\/localhost:4173\/invite\/[\w-]{43}$/);
@@ -54,8 +54,11 @@ test('the owner invites someone, who joins as a member, and later removes them',
 		expect(res.status(), action).toBe(403);
 	}
 	await member.goto('/settings');
+	await expect(member).toHaveURL(/\/settings\/yard$/);
 	await expect(member.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-	await expect(member.getByRole('navigation', { name: 'Settings' })).toHaveCount(0);
+	await expect(member.getByRole('navigation', { name: 'Settings' }).getByRole('link')).toHaveText([
+		'Yard'
+	]);
 	await expect(member.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible();
 	await expectAccessible(member);
 

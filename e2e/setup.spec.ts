@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Cookie, type Page } from '@playwright/test';
-import { owner, ownerSession, setupOwner, signIn } from './helpers';
+import { completeYard, owner, ownerSession, signIn } from './helpers';
 
 // These share one new install and run in order: the first creates its owner.
 test.describe.configure({ mode: 'serial' });
@@ -43,8 +43,26 @@ test('a new install opens on setup, which signs the owner in', async ({ page }) 
 	await expect(page.getByLabel('Name')).toHaveValue(owner.name);
 	await expectAccessible(page);
 
-	await setupOwner(page);
+	await page.getByLabel('Email').fill(owner.email);
+	await page.getByLabel('Password').fill(owner.password);
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page).toHaveURL(/\/setup\/yard$/);
+
+	// Until the yard is set up, that is the only page there is.
+	for (const path of ['/week', '/settings', '/settings/accounts', '/login', '/setup']) {
+		await page.goto(path);
+		await expect(page).toHaveURL(/\/setup\/yard$/);
+	}
+	await expectAccessible(page);
+	await page.getByRole('button', { name: 'Save yard' }).click();
+	await expect(page.getByText('Enter a name for your yard.')).toBeVisible();
+	await expect(page.getByText('Search for your town and pick it from the list.')).toBeVisible();
+	await expectAccessible(page);
+
+	await completeYard(page);
 	await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible();
+	await page.goto('/setup/yard');
+	await expect(page).toHaveURL(/\/week$/);
 	await page.goto('/login');
 	await expect(page).toHaveURL(/\/week$/);
 	setupCookies = await page.context().cookies();
@@ -95,7 +113,10 @@ test('signed-out requests to the app go to sign-in', async ({ request }) => {
 		await request.get('/week', { maxRedirects: 0 }),
 		await request.post('/week', { form: { a: '1' }, headers: formHeaders, maxRedirects: 0 }),
 		await request.post('/week?/save', { form: { a: '1' }, headers: formHeaders, maxRedirects: 0 }),
-		await request.post('/logout', { form: {}, headers: formHeaders, maxRedirects: 0 })
+		await request.post('/logout', { form: {}, headers: formHeaders, maxRedirects: 0 }),
+		// The yard step sits with the sign-in pages, but is not open like them.
+		await request.get('/setup/yard', { maxRedirects: 0 }),
+		await request.post('/setup/yard?/save', { form: {}, headers: formHeaders, maxRedirects: 0 })
 	];
 	for (const res of responses) {
 		expect(res.status(), res.url()).toBe(303);

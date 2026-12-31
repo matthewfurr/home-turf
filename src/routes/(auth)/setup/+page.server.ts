@@ -22,6 +22,6 @@ export const actions: Actions = {
 
 		const { email, password } = form.value;
 		await getAuth(db).api.signInEmail({ body: { email, password }, headers: request.headers });
-		redirect(303, '/week');
+		redirect(303, '/setup/yard');
 	}
 };

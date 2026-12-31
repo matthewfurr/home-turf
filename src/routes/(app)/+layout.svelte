@@ -18,7 +18,7 @@
 
 <!-- On a phone an open tool takes the whole screen, so the top bar stays on the home screen. -->
 <div class={['sticky top-0 z-10', current && 'max-md:hidden']}>
-	<TopBar date={data.today} user={data.user} />
+	<TopBar date={data.today} zone={data.zone} user={data.user} />
 </div>
 
 <div class="flex items-start">

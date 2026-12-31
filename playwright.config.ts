@@ -15,11 +15,18 @@ export default defineConfig({
 			testMatch: 'setup.spec.ts',
 			// A project's server starts after the global setup. A top-level one would start before it,
 			// and lose its database.
-			webServer: {
-				command: 'pnpm run build && pnpm run preview',
-				port: 4173,
-				env: { DATABASE_URL: databaseUrl, ORIGIN: origin }
-			}
+			webServer: [
+				{ command: 'node e2e/geocoding-stub.ts', port: 4174 },
+				{
+					command: 'pnpm run build && pnpm run preview',
+					port: 4173,
+					env: {
+						DATABASE_URL: databaseUrl,
+						ORIGIN: origin,
+						HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search'
+					}
+				}
+			]
 		},
 		{
 			// Starts signed in as the owner. A spec that signs out needs a session of its own (`signIn`).

@@ -8,6 +8,7 @@ import type { Actor } from '#lib/server/context.ts';
 import { db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
 import { anyUser } from '#lib/server/services/accounts.ts';
+import { getYard } from '#lib/server/services/yard.ts';
 
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -43,20 +44,35 @@ async function readActor(headers: Headers): Promise<Actor | null> {
 	return { type: 'user', id, name, role };
 }
 
-// Users are never all deleted (the owner cannot be removed), so once seen there is no need to ask.
+// Users are never all deleted (the owner cannot be removed), and the yard profile is never deleted,
+// so once either has been seen there is no need to ask.
 let seenUser = false;
+let seenYard = false;
 
 /** Where a request has to go instead, if it may not have the route it asked for. */
 async function guard(routeId: string | null, actor: Actor | null): Promise<string | undefined> {
 	const isSetup = routeId === '/(auth)/setup';
+	const isYardSetup = routeId === '/(auth)/setup/yard';
 	const isLogin = routeId === '/(auth)/login';
 
-	if (actor) return isSetup || isLogin ? '/week' : undefined;
+	if (actor) {
+		// An address with no route gets its 404, and signing out is always allowed.
+		if (routeId === null || routeId === '/(app)/logout') return undefined;
+		// The setup page asks every time: it is rarely opened, and the answer decides what it may do.
+		if (isYardSetup) return (await hasYard(actor)) ? '/week' : undefined;
+		seenYard ||= await hasYard(actor);
+		if (!seenYard) return '/setup/yard';
+		return isSetup || isLogin ? '/week' : undefined;
+	}
 	seenUser ||= await anyUser(db);
 	if (!seenUser) return isSetup ? undefined : '/setup';
 	if (isSetup) return '/login';
 
-	// Routes are closed unless they are in (auth). An address with no route gets its 404.
-	const isOpen = routeId === null || routeId.startsWith('/(auth)/');
+	// Routes are closed unless they are in (auth), where the yard step alone needs a sign-in.
+	const isOpen = routeId === null || (routeId.startsWith('/(auth)/') && !isYardSetup);
 	return isOpen ? undefined : '/login';
+}
+
+async function hasYard(actor: Actor): Promise<boolean> {
+	return (await getYard({ db, actor, now: new Date() })) !== null;
 }
