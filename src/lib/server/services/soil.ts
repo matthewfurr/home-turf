@@ -4,7 +4,7 @@ import type { PlainDate } from '../../dates';
 import type { Ctx } from '../context';
 import { soilReading } from '../db/schema';
 import { checkInput } from '../forms';
-import { fetchSoilDays, type SoilDay } from '../soil/open-meteo';
+import { fetchWeather, type SoilDay } from '../soil/open-meteo';
 import { getYard, yardToday } from './yard';
 
 export const SOIL_DEPTH_CM = 6;
@@ -31,7 +31,10 @@ export async function refreshSoil(ctx: Ctx, fetchFn?: typeof fetch): Promise<num
 	const { latitude, longitude, timeZone } = profile;
 	const today = await yardToday(ctx, profile);
 
-	const days = await fetchSoilDays({ latitude, longitude, timeZone, today }, fetchFn);
+	const { soil: days } = await fetchWeather(
+		{ latitude, longitude, timeZone, today, pastDays: 7 },
+		fetchFn
+	);
 	if (!days.length) return 0;
 	await ctx.db
 		.insert(soilReading)

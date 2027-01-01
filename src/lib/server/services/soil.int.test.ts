@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { soilReading } from '../db/schema';
 import { setupTestDb } from '../testing/db';
-import { soilDown, soilStub } from '../testing/soil';
+import { weatherDown, weatherStub } from '../testing/soil';
 import { latestSoil, listSoil, refreshSoil, SOIL_DEPTH_CM } from './soil';
 import { saveYard } from './yard';
 
@@ -30,7 +30,7 @@ beforeEach(() => {
 
 describe('soil temperature', () => {
 	it('no yard yet: refresh stores nothing and does not throw', async () => {
-		const fetchFn = soilStub();
+		const fetchFn = weatherStub();
 		expect(await refreshSoil(t.ctx(), fetchFn)).toBe(0);
 		expect(fetchFn).not.toHaveBeenCalled();
 		expect(await latestSoil(t.ctx())).toBeNull();
@@ -38,16 +38,16 @@ describe('soil temperature', () => {
 
 	it('stores the days before today, once each', async () => {
 		await saveYard(t.ctx(), yard);
-		const fetchFn = soilStub(10);
-		expect(await refreshSoil(t.ctx(), fetchFn)).toBe(7);
+		const fetchFn = weatherStub({ soilC: 10 });
+		expect(await refreshSoil(t.ctx(), fetchFn)).toBe(8);
 		const url = new URL(fetchFn.mock.calls[0][0] as URL);
 		expect(url.searchParams.get('latitude')).toBe('34');
 		expect(url.searchParams.get('longitude')).toBe('-81.03');
 		expect(url.searchParams.get('timezone')).toBe('America/New_York');
 
 		const later = new Date('2027-03-15T20:00:00Z');
-		expect(await refreshSoil(t.ctx(undefined, later), soilStub(12))).toBe(7);
-		expect(await t.db.$count(soilReading)).toBe(7);
+		expect(await refreshSoil(t.ctx(undefined, later), weatherStub({ soilC: 12 }))).toBe(8);
+		expect(await t.db.$count(soilReading)).toBe(8);
 		expect(await latestSoil(t.ctx())).toEqual({
 			date: '2027-03-14',
 			meanC: 12,
@@ -61,7 +61,7 @@ describe('soil temperature', () => {
 	it("takes today from the yard's time zone", async () => {
 		// Still 14 March in New York, so that day is not over.
 		const night = new Date('2027-03-15T02:00:00Z');
-		expect(await refreshSoil(t.ctx(undefined, night), soilStub())).toBe(6);
+		expect(await refreshSoil(t.ctx(undefined, night), weatherStub())).toBe(7);
 	});
 
 	it('lists a range of days, the earliest first', async () => {
@@ -73,7 +73,9 @@ describe('soil temperature', () => {
 	});
 
 	it('an outage keeps the last reading', async () => {
-		await expect(refreshSoil(t.ctx(), soilDown())).rejects.toMatchObject({ code: 'unavailable' });
+		await expect(refreshSoil(t.ctx(), weatherDown())).rejects.toMatchObject({
+			code: 'unavailable'
+		});
 		expect((await latestSoil(t.ctx()))?.date).toBe('2027-03-14');
 	});
 });

@@ -1,5 +1,5 @@
-// Stands in for Open-Meteo's place search and forecast, so the end-to-end tests never reach the
-// internet. A search for "unavailable" fails, as the real service would if it were down.
+// Stands in for Open-Meteo's place search, forecast and archive, so the end-to-end tests never
+// reach the internet. A search for "unavailable" fails, as the real service would if it were down.
 import { createServer } from 'node:http';
 
 const columbia = {
@@ -10,18 +10,23 @@ const columbia = {
 	timezone: 'America/New_York'
 };
 
-/** Noon readings of 14.5°C for the past week and today. */
+/** Noon readings of 14.5°C and no rain, for the past week, today and the 15 days after. */
 function forecast() {
-	const time = Array.from({ length: 8 }, (_, i) => {
-		const day = new Date(Date.now() - (7 - i) * 86_400_000).toISOString().slice(0, 10);
-		return `${day}T12:00`;
-	});
-	return { hourly: { time, soil_temperature_6cm: time.map(() => 14.5) } };
+	const days = Array.from({ length: 23 }, (_, i) =>
+		new Date(Date.now() + (i - 7) * 86_400_000).toISOString().slice(0, 10)
+	);
+	return {
+		hourly: {
+			time: days.map((day) => `${day}T12:00`),
+			soil_temperature_6cm: days.map(() => 14.5)
+		},
+		daily: { time: days, precipitation_sum: days.map(() => 0) }
+	};
 }
 
 createServer((request, response) => {
 	const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
-	if (pathname === '/v1/forecast') {
+	if (pathname === '/v1/forecast' || pathname === '/v1/history') {
 		response.writeHead(200, { 'content-type': 'application/json' });
 		response.end(JSON.stringify(forecast()));
 		return;

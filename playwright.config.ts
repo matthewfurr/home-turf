@@ -11,7 +11,8 @@ const appEnv = (databaseUrl: string, appOrigin: string) => ({
 	DATABASE_URL: databaseUrl,
 	ORIGIN: appOrigin,
 	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search',
-	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast'
+	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast',
+	HOME_TURF_HISTORY_URL: 'http://127.0.0.1:4174/v1/history'
 });
 
 /** Another install from the same build: its own port and database. */

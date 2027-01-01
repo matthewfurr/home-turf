@@ -1,15 +1,20 @@
 import { vi } from 'vitest';
+import { addDays } from '../../dates';
 
-/** Open-Meteo answering with noon readings for 8 to 15 March 2027, the last being "today". */
-export const forecast = (temperature = 12) => ({
+/** 8 to 15 March 2027 is what has been, "today" (the 15th), and 15 days after it. */
+const days = Array.from({ length: 24 }, (_, i) => addDays('2027-03-07', i));
+
+/** Open-Meteo answering with a noon soil reading and a day's rain for each of those days. */
+export const forecast = ({ soilC = 12, rainMm = 0 }: { soilC?: number; rainMm?: number } = {}) => ({
 	hourly: {
-		time: Array.from({ length: 8 }, (_, i) => `2027-03-${String(8 + i).padStart(2, '0')}T12:00`),
-		soil_temperature_6cm: Array<number>(8).fill(temperature)
-	}
+		time: days.map((day) => `${day}T12:00`),
+		soil_temperature_6cm: days.map(() => soilC)
+	},
+	daily: { time: days, precipitation_sum: days.map(() => rainMm) }
 });
 
-export const soilStub = (temperature?: number) =>
-	vi.fn<typeof fetch>(() => Promise.resolve(Response.json(forecast(temperature))));
+export const weatherStub = (opts?: { soilC?: number; rainMm?: number }) =>
+	vi.fn<typeof fetch>(() => Promise.resolve(Response.json(forecast(opts))));
 
-export const soilDown = () =>
+export const weatherDown = () =>
 	vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));

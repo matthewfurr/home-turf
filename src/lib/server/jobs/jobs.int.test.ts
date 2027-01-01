@@ -8,7 +8,7 @@ import { listEvents } from '../services/events';
 import { latestSoil } from '../services/soil';
 import { saveYard } from '../services/yard';
 import { setupTestDb } from '../testing/db';
-import { forecast, soilDown, soilStub } from '../testing/soil';
+import { forecast, weatherDown, weatherStub } from '../testing/soil';
 import { runDaily, startJobs } from './index';
 
 const yard = {
@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('runDaily', () => {
 	it('does nothing before there is a yard', async () => {
-		const fetchFn = soilStub();
+		const fetchFn = weatherStub();
 		await runDaily(t.ctx(system), fetchFn);
 		expect(fetchFn).not.toHaveBeenCalled();
 		expect(await t.db.$count(event)).toBe(0);
@@ -48,7 +48,7 @@ describe('runDaily', () => {
 	it("creates next year's frost events even when soil fetch fails", async () => {
 		await saveYard(t.ctx(), yard);
 		await t.db.delete(event); // Saving the yard made some; this is about the job's own.
-		await runDaily(t.ctx(system, newYearsEve), soilDown());
+		await runDaily(t.ctx(system, newYearsEve), weatherDown());
 		expect((await listEvents(t.ctx(), year2028)).length).toBe(2);
 		expect(console.error).toHaveBeenCalledWith(
 			'Soil temperature was not refreshed:',
@@ -57,14 +57,14 @@ describe('runDaily', () => {
 	});
 
 	it('stores soil readings', async () => {
-		await runDaily(t.ctx(system), soilStub());
+		await runDaily(t.ctx(system), weatherStub());
 		expect((await latestSoil(t.ctx()))?.date).toBe('2027-03-14');
 	});
 
 	it('fails on anything but the soil service being away, so the job is tried again', async () => {
 		await t.db.execute(sql`alter table soil_reading rename to soil_reading_away`);
 		try {
-			await expect(runDaily(t.ctx(system), soilStub())).rejects.toThrow();
+			await expect(runDaily(t.ctx(system), weatherStub())).rejects.toThrow();
 		} finally {
 			await t.db.execute(sql`alter table soil_reading_away rename to soil_reading`);
 		}
