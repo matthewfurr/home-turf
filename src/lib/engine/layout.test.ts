@@ -1,0 +1,510 @@
+import { describe, expect, it } from 'vitest';
+import { addDays, diffDays, type PlainDate } from '../dates';
+import { layOut as layOutRun } from './layout';
+import type {
+	LayoutInput,
+	LayoutResult,
+	LineIn,
+	OccurrenceIn,
+	OccurrenceOut,
+	StepIn,
+	Trigger
+} from './types';
+
+type Change = (o: OccurrenceIn) => OccurrenceIn;
+type Overrides = Partial<LayoutInput> & { close?: Record<string, Change> };
+
+/** Items by id, each with the subjects it goes on. */
+function step(
+	id: string,
+	trigger: Trigger,
+	items: Record<string, string[]> = { [`${id}-item`]: ['front'] }
+): StepIn {
+	return {
+		id,
+		trigger,
+		items: Object.entries(items).map(([itemId, subjects]) => ({
+			id: itemId,
+			facts: { label: itemId, subjects, tags: [], contributions: [] }
+		}))
+	};
+}
+
+function input(overrides: Partial<LayoutInput>): LayoutInput {
+	return {
+		season: 2027,
+		today: '2027-01-10',
+		steps: [],
+		events: {},
+		occurrences: [],
+		conditions: {},
+		rules: [],
+		choices: [],
+		entries: [],
+		pairs: [],
+		moduleFindings: [],
+		...overrides
+	};
+}
+
+// A result does not say what it was worked out from, so `feed` looks it up here.
+const inputs = new WeakMap<LayoutResult, LayoutInput>();
+function layOut(given: LayoutInput): LayoutResult {
+	const result = layOutRun(given);
+	inputs.set(result, given);
+	return result;
+}
+
+/** The next input, with a result written down as the service would and some steps then changed. */
+function feed(result: LayoutResult, { close = {}, ...overrides }: Overrides = {}): LayoutInput {
+	const given = inputs.get(result)!;
+	const occurrences = result.occurrences.map((out): OccurrenceIn => {
+		const before = given.occurrences.find(
+			(o) => o.stepId === out.stepId && o.number === out.number
+		);
+		const written: OccurrenceIn = {
+			stepId: out.stepId,
+			number: out.number,
+			state: before?.state ?? 'open',
+			closedOn: before?.closedOn ?? null,
+			expectedOn: out.expectedOn,
+			dueStart: out.dueStart,
+			dueEnd: out.dueEnd,
+			baselineExpectedOn: before?.baselineExpectedOn ?? out.expectedOn,
+			pinned: before?.pinned ?? false,
+			lines:
+				before?.lines ??
+				out.lines.map(({ itemId, subject }) => ({ itemId, subject, state: 'todo', doneOn: null }))
+		};
+		return close[out.stepId]?.(written) ?? written;
+	});
+	return { ...given, occurrences, ...overrides };
+}
+
+/** The input once it has been laid out and these things have happened to its steps. */
+function after(given: LayoutInput, close: Record<string, Change>): LayoutInput {
+	return feed(layOut(given), { close });
+}
+
+function done(on: PlainDate): Change {
+	return (o) => ({
+		...o,
+		state: 'done',
+		closedOn: on,
+		lines: o.lines.map((l) => (l.state === 'todo' ? { ...l, state: 'done', doneOn: on } : l))
+	});
+}
+
+/** Skipped some days after the day it was expected, so the two cannot be mixed up. */
+function skipped(expectedOn: PlainDate): Change {
+	return (o) => ({
+		...o,
+		state: 'skipped',
+		closedOn: addDays(expectedOn, 10),
+		expectedOn,
+		dueStart: addDays(expectedOn, diffDays(o.expectedOn, o.dueStart)),
+		dueEnd: addDays(expectedOn, diffDays(o.expectedOn, o.dueEnd)),
+		lines: o.lines.map((l) => ({ ...l, state: 'skipped' }))
+	});
+}
+
+function pinned(dueStart: PlainDate, dueEnd: PlainDate): Change {
+	return (o) => ({ ...o, pinned: true, dueStart, dueEnd });
+}
+
+/** Changes one item's lines, or its line on one subject, and leaves the step as it is. */
+function line(itemId: string, change: Partial<LineIn>, subject?: string): Change {
+	return (o) => ({
+		...o,
+		lines: o.lines.map((l) =>
+			l.itemId === itemId && (subject === undefined || l.subject === subject)
+				? { ...l, ...change }
+				: l
+		)
+	});
+}
+
+function dates(r: LayoutResult) {
+	return r.occurrences.map((o) => [o.stepId, o.expectedOn, o.dueStart, o.dueEnd]);
+}
+function of(r: LayoutResult, stepId: string): OccurrenceOut {
+	return r.occurrences.find((o) => o.stepId === stepId)!;
+}
+
+const soil = 'milestone:soil_temp:rises:12.8';
+const chain = [
+	step('s1', {
+		kind: 'milestone',
+		measure: 'soil_temp',
+		direction: 'rises',
+		value: 12.8,
+		beforeDays: 14,
+		afterDays: 14
+	}),
+	step('s2', { kind: 'after', stepId: 's1', minDays: 28, maxDays: 42 }),
+	step('s3', { kind: 'after', stepId: 's2', minDays: 28, maxDays: 42 })
+];
+const base = input({
+	season: 2027,
+	today: '2027-01-10',
+	steps: chain,
+	events: { [soil]: { expected: '2027-02-24', actual: null, expectedBy: 'history' } }
+});
+
+describe('a chain of steps', () => {
+	it('dates a chain from a milestone, and says what the date rests on', () => {
+		expect(layOut(base).occurrences[0].basis.from).toEqual({
+			series: soil,
+			date: '2027-02-24',
+			happened: false,
+			expectedBy: 'history'
+		});
+		expect(dates(layOut(base))).toEqual([
+			['s1', '2027-02-24', '2027-02-10', '2027-03-10'],
+			['s2', '2027-03-24', '2027-03-24', '2027-04-07'],
+			['s3', '2027-04-21', '2027-04-21', '2027-05-05']
+		]);
+	});
+
+	it('moves the later steps when one goes down late, and says by how much', () => {
+		const r = layOut(after(base, { s1: done('2027-03-03') }));
+		expect(dates(r)[1]).toEqual(['s2', '2027-03-31', '2027-03-31', '2027-04-14']);
+		expect(r.occurrences[1].basis).toMatchObject({
+			movedDays: 7,
+			from: { stepId: 's1', date: '2027-03-03', happened: true }
+		});
+	});
+
+	it('counts an overdue step from today, so the ones after it slide', () => {
+		const r = layOut({ ...after(base, { s1: done('2027-03-03') }), today: '2027-04-10' });
+		expect(r.occurrences[1].basis.overdue).toBe(true);
+		expect(r.occurrences[1].lines[0].on).toBe('2027-04-10');
+		expect(dates(r)[2]).toEqual(['s3', '2027-05-08', '2027-05-08', '2027-05-22']);
+		expect(r.occurrences[2].basis.from).toEqual({
+			stepId: 's2',
+			date: '2027-04-10',
+			happened: false
+		});
+	});
+
+	it('does not call a step overdue on its expected day', () => {
+		expect(layOut({ ...base, today: '2027-02-24' }).occurrences[0].basis.overdue).toBe(false);
+	});
+
+	it('leaves a step moved by hand where it was put, and counts from there', () => {
+		const r = layOut(
+			after(base, { s1: done('2027-03-03'), s2: pinned('2027-04-20', '2027-04-25') })
+		);
+		expect(dates(r)[1]).toEqual(['s2', '2027-04-20', '2027-04-20', '2027-04-25']);
+		expect(dates(r)[2][1]).toBe('2027-05-18');
+		expect(r.occurrences.map((o) => o.basis.byHand)).toEqual([false, true, false]);
+		expect(r.occurrences[1].basis.movedDays).toBe(27);
+	});
+
+	it('does not move the rest when a step is skipped', () => {
+		const r = layOut({
+			...after(base, { s1: done('2027-03-03'), s2: skipped('2027-03-31') }),
+			today: '2027-06-01'
+		});
+		expect(dates(r)[2][1]).toBe('2027-04-28');
+		expect(r.occurrences[2].basis.from).toEqual({
+			stepId: 's2',
+			date: '2027-03-31',
+			happened: false
+		});
+	});
+
+	it('gives the same answer when fed its own answer', () => {
+		expect(layOut(feed(layOut(base)))).toEqual(layOut(base));
+	});
+});
+
+describe('a step that counts from a named item', () => {
+	const named = {
+		...base,
+		steps: [
+			chain[0],
+			step(
+				's2',
+				{ kind: 'after', stepId: 's1', minDays: 28, maxDays: 42 },
+				{ fert: ['front', 'back'], lime: ['front'] }
+			),
+			step('s3', { kind: 'after', stepId: 's2', itemId: 'fert', minDays: 28, maxDays: 42 })
+		]
+	};
+
+	it('counts from a named item once that item is done, though the step is still open', () => {
+		const r = layOut(
+			after(named, {
+				s2: (o) =>
+					line(
+						'fert',
+						{ doneOn: '2027-04-01' },
+						'back'
+					)(line('fert', { state: 'done', doneOn: '2027-04-02' })(o))
+			})
+		);
+		expect(of(r, 's3').expectedOn).toBe('2027-04-30');
+		expect(of(r, 's3').basis.from).toEqual({
+			stepId: 's2',
+			itemId: 'fert',
+			date: '2027-04-02',
+			happened: true
+		});
+	});
+
+	it('waits for every line of the named item', () => {
+		const r = layOut(
+			after(named, { s2: line('fert', { state: 'done', doneOn: '2027-04-02' }, 'front') })
+		);
+		expect(of(r, 's3').expectedOn).toBe('2027-04-21');
+	});
+
+	it('waits for a subject the named item has gained since it was stored', () => {
+		const given = after(named, { s2: line('fert', { state: 'done', doneOn: '2027-04-02' }) });
+		const steps = structuredClone(given.steps);
+		steps[1].items[0].facts.subjects.push('side');
+		expect(of(layOut({ ...given, steps }), 's3').expectedOn).toBe('2027-04-21');
+	});
+
+	it('counts from the whole step when the named item is never done', () => {
+		const r = layOut(
+			after(named, { s2: (o) => done('2027-04-05')(line('fert', { state: 'skipped' })(o)) })
+		);
+		expect(of(r, 's3').expectedOn).toBe('2027-05-03');
+		expect(of(r, 's3').basis.from).toEqual({
+			stepId: 's2',
+			date: '2027-04-05',
+			happened: true
+		});
+	});
+});
+
+describe('a dated step', () => {
+	it('puts a dated step on its day, and 29 February on the 28th outside a leap year', () => {
+		const r = layOut(input({ steps: [step('d', { kind: 'date', on: '02-29', windowDays: 14 })] }));
+		expect(dates(r)[0]).toEqual(['d', '2027-02-28', '2027-02-28', '2027-03-13']);
+		expect(r.occurrences[0].basis).toEqual({
+			trigger: 'date',
+			byHand: false,
+			overdue: false,
+			movedDays: 0
+		});
+		expect(r.occurrences[0].basis).not.toHaveProperty('from');
+	});
+});
+
+describe('a step that follows an event', () => {
+	const frost = (offsetDays: number) =>
+		input({
+			steps: [
+				step('e', {
+					kind: 'event',
+					series: 'frost:last',
+					edge: 'start',
+					offsetDays,
+					beforeDays: 0,
+					afterDays: 6
+				})
+			],
+			events: {
+				'frost:last': { expected: '2027-03-20', actual: '2027-03-25', expectedBy: 'history' }
+			}
+		});
+
+	it('follows what happened over what was expected for an event', () => {
+		const r = layOut(frost(7));
+		expect(dates(r)).toEqual([['e', '2027-04-01', '2027-04-01', '2027-04-07']]);
+		expect(r.occurrences[0].basis.from).toEqual({
+			series: 'frost:last',
+			date: '2027-03-25',
+			happened: true
+		});
+		expect(r.occurrences[0].basis.from).not.toHaveProperty('expectedBy');
+	});
+
+	it('comes before the event when the offset is negative', () => {
+		expect(dates(layOut(frost(-30)))).toEqual([['e', '2027-02-23', '2027-02-23', '2027-03-01']]);
+	});
+
+	it('leaves out how the day was expected when that is not known', () => {
+		const events = {
+			'frost:last': { expected: '2027-03-20', actual: null, expectedBy: null }
+		};
+		const from = layOut({ ...frost(7), events }).occurrences[0].basis.from;
+		expect(from).toEqual({ series: 'frost:last', date: '2027-03-20', happened: false });
+		expect(from).not.toHaveProperty('expectedBy');
+	});
+});
+
+describe('a whenever step', () => {
+	const w = [
+		step('w', {
+			kind: 'whenever',
+			measure: 'rain',
+			lookbackDays: 21,
+			aggregate: 'sum',
+			below: 2.5,
+			windowDays: 7,
+			restDays: 7
+		})
+	];
+	const raise = () => layOut(input({ today: '2027-06-10', steps: w, conditions: { w: true } }));
+
+	it('raises a whenever step when its condition holds, takes it away when it stops, and rests', () => {
+		const first = raise();
+		expect(dates(first)).toEqual([['w', '2027-06-10', '2027-06-10', '2027-06-16']]);
+		expect(first.occurrences[0].basis).not.toHaveProperty('from');
+		expect(layOut(feed(first, { conditions: { w: false } })).occurrences[0].remove).toBe(true);
+		const close = { w: done('2027-06-11') };
+		expect(
+			layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-14' })).occurrences
+		).toHaveLength(1);
+		const second = layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-18' }));
+		expect(second.occurrences).toHaveLength(2);
+		expect(second.occurrences[1]).toMatchObject({ number: 2, expectedOn: '2027-06-18' });
+	});
+
+	it('raises nothing when its condition does not hold or is not given', () => {
+		expect(layOut(input({ steps: w, conditions: { w: false } })).occurrences).toEqual([]);
+		expect(layOut(input({ steps: w })).occurrences).toEqual([]);
+	});
+
+	it('stays on the day it was raised while its condition holds', () => {
+		const r = layOut(feed(raise(), { today: '2027-06-13' }));
+		expect(dates(r)).toEqual([['w', '2027-06-10', '2027-06-10', '2027-06-16']]);
+		expect(r.occurrences[0]).toMatchObject({ remove: false, basis: { overdue: true } });
+		expect(r.occurrences[0].lines[0].on).toBe('2027-06-13');
+	});
+
+	it('stays when its condition stops, if something in it is already done', () => {
+		const r = layOut(
+			feed(raise(), {
+				conditions: { w: false },
+				close: { w: line('w-item', { state: 'done', doneOn: '2027-06-10' }) }
+			})
+		);
+		expect(r.occurrences).toHaveLength(1);
+		expect(r.occurrences[0].remove).toBe(false);
+	});
+
+	it('is counted from at its latest, and leaves what follows it undated until it is raised', () => {
+		const steps = [...w, step('x', { kind: 'after', stepId: 'w', minDays: 5, maxDays: 9 })];
+		expect(layOut(input({ steps })).undated).toEqual([{ stepId: 'x', reason: 'follows_undated' }]);
+		const first = layOut(input({ today: '2027-06-10', steps, conditions: { w: true } }));
+		expect(of(first, 'x').expectedOn).toBe('2027-06-15');
+		const second = layOut(feed(first, { close: { w: done('2027-06-11') }, today: '2027-06-18' }));
+		expect(of(second, 'x').expectedOn).toBe('2027-06-23');
+		const stopped = layOut(feed(first, { conditions: {} }));
+		expect(stopped.undated).toEqual([{ stepId: 'x', reason: 'follows_undated' }]);
+	});
+});
+
+describe('steps that cannot be dated', () => {
+	it('reports a step with no event, and those that follow it, and lays out the rest', () => {
+		const r = layOut({
+			...base,
+			events: {},
+			steps: [...chain, step('d', { kind: 'date', on: '03-01', windowDays: 14 })]
+		});
+		expect(r.undated).toEqual([
+			{ stepId: 's1', reason: 'no_event' },
+			{ stepId: 's2', reason: 'follows_undated' },
+			{ stepId: 's3', reason: 'follows_undated' }
+		]);
+		expect(r.occurrences.map((o) => o.stepId)).toEqual(['d']);
+	});
+
+	it('leaves a step undated when it names a later one', () => {
+		const r = layOut({ ...base, steps: [chain[1], chain[0]] });
+		expect(r.undated).toEqual([{ stepId: 's2', reason: 'follows_undated' }]);
+		expect(r.occurrences.map((o) => o.stepId)).toEqual(['s1']);
+	});
+
+	it('keeps a step that is done or was moved by hand when its event is gone', () => {
+		const closed = layOut({ ...after(base, { s1: done('2027-03-03') }), events: {} });
+		expect(closed.undated).toEqual([]);
+		expect(of(closed, 's2').expectedOn).toBe('2027-03-31');
+		const moved = layOut({
+			...after(base, { s1: pinned('2027-03-05', '2027-03-08') }),
+			events: {}
+		});
+		expect(moved.undated).toEqual([]);
+		expect(dates(moved)[0]).toEqual(['s1', '2027-03-05', '2027-03-05', '2027-03-08']);
+		expect(moved.occurrences[0].basis).not.toHaveProperty('from');
+		expect(of(moved, 's2').expectedOn).toBe('2027-04-02');
+	});
+});
+
+describe('what is stored', () => {
+	it('gives a closed step back as it was, whatever its event does since', () => {
+		const given = after(after(base, { s1: pinned('2027-02-26', '2027-03-08') }), {
+			s1: done('2027-03-03')
+		});
+		const r = layOut({
+			...given,
+			today: '2027-06-01',
+			events: { [soil]: { expected: '2027-02-24', actual: '2027-03-20', expectedBy: null } }
+		});
+		expect(r.occurrences[0]).toEqual({
+			stepId: 's1',
+			number: 1,
+			expectedOn: '2027-02-26',
+			dueStart: '2027-02-26',
+			dueEnd: '2027-03-08',
+			basis: { trigger: 'milestone', byHand: false, overdue: false, movedDays: 2 },
+			remove: false,
+			lines: [
+				{ itemId: 's1-item', subject: 'front', on: '2027-03-03', leftOut: false, findings: [] }
+			]
+		});
+		expect(r.occurrences[0].basis).not.toHaveProperty('from');
+	});
+
+	it('does not return a step that is no longer in the program', () => {
+		const given = after(base, { s1: done('2027-03-03') });
+		const r = layOut({
+			...given,
+			steps: [step('d', { kind: 'date', on: '03-01', windowDays: 14 })]
+		});
+		expect(r.occurrences.map((o) => o.stepId)).toEqual(['d']);
+		expect(r.undated).toEqual([]);
+	});
+
+	it('places each line of an open step, in item order then subject order', () => {
+		const steps = [
+			step(
+				'd',
+				{ kind: 'date', on: '03-01', windowDays: 14 },
+				{ fert: ['front', 'back'], lime: ['side', 'front'] }
+			)
+		];
+		const given = after(input({ steps }), {
+			d: (o) =>
+				line(
+					'lime',
+					{ state: 'skipped' },
+					'side'
+				)(line('fert', { state: 'done', doneOn: '2027-02-27' }, 'back')(o))
+		});
+		const placed = (today: PlainDate) =>
+			layOut({ ...given, today }).occurrences[0].lines.map((l) => [l.itemId, l.subject, l.on]);
+		expect(placed('2027-02-28')).toEqual([
+			['fert', 'front', '2027-03-01'],
+			['fert', 'back', '2027-02-27'],
+			['lime', 'front', '2027-03-01']
+		]);
+		expect(placed('2027-03-04').map((l) => l[2])).toEqual([
+			'2027-03-04',
+			'2027-02-27',
+			'2027-03-04'
+		]);
+	});
+
+	it('leaves a line not done in a closed step on the day the step was expected', () => {
+		const given = after(base, {
+			s1: (o) => ({ ...o, state: 'done', closedOn: '2027-03-03' })
+		});
+		expect(layOut({ ...given, today: '2027-06-01' }).occurrences[0].lines[0].on).toBe('2027-02-24');
+	});
+});
