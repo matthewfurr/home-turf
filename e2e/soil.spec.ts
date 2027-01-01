@@ -5,7 +5,8 @@ import { todayInZone } from '../src/lib/dates';
 import { databaseUrls } from './database';
 
 // Setup saved a yard, whose readings came from the stub. These put readings of their own in place of
-// those, to say which day they are for.
+// those, to say which day they are for. Whatever writes or shows a reading is tested here, so that it
+// runs in turn: saving an Agromonitoring key stores one for today.
 test.describe.configure({ mode: 'serial' });
 
 let sql: postgres.Sql;
@@ -15,6 +16,9 @@ test.beforeAll(() => {
 });
 test.afterAll(async () => {
 	await sql`delete from soil_reading`;
+	// Left behind only if the key's test failed before removing it.
+	await sql`delete from agromonitoring`;
+	await sql`delete from agro_sample`;
 	await sql.end();
 });
 
@@ -51,21 +55,6 @@ for (const daysAgo of [0, 3]) {
 
 const credit = { name: 'Weather data by Open-Meteo.com' };
 
-test('a reading from Agromonitoring names it, and does not credit Open-Meteo', async ({ page }) => {
-	const banner = page.getByRole('banner');
-	// Tried again, since removing a key in the yard settings spec, which runs alongside, drops every
-	// reading of this kind.
-	await expect(async () => {
-		await readingFrom(0);
-		await sql`update soil_reading set source = 'agromonitoring', depth_cm = 10`;
-		await page.goto('/week');
-		await expect(banner.getByText('Agromonitoring', { exact: true })).toBeVisible({
-			timeout: 1000
-		});
-	}).toPass();
-	await expect(banner.getByRole('link', credit)).toHaveCount(0);
-});
-
 async function expectCredit(link: Locator) {
 	await expect(link).toHaveAttribute('href', 'https://open-meteo.com/');
 	await expect(link).toHaveAttribute('target', '_blank');
@@ -98,4 +87,52 @@ test('the reading is credited beside it, where a finger can reach on a phone', a
 test('the yard settings credit the weather data', async ({ page }) => {
 	await page.goto('/settings/yard');
 	await expectCredit(page.getByRole('main').getByRole('link', credit));
+});
+
+test('the owner sets an Agromonitoring key, which is never shown again', async ({ page }) => {
+	const key = 'stub-key-0f3a9c';
+	await page.goto('/settings/yard');
+	await page.waitForLoadState('networkidle');
+	const field = page.getByLabel('Agromonitoring key');
+	await expect(field).toHaveAccessibleDescription(/With a key, soil temperature comes from/);
+	const set = page.getByText('A key is set.');
+	await expect(set).toHaveCount(0);
+
+	const save = page.getByRole('button', { name: 'Save key' });
+	await save.click();
+	await expect(field).toHaveAccessibleDescription(/Type the key first\./);
+
+	await field.fill('refused-key');
+	await save.click();
+	await expect(field).toHaveAccessibleDescription(/Agromonitoring did not accept that key\./);
+	await expect(set).toHaveCount(0);
+
+	await field.fill(key);
+	await save.click();
+	const saved = page.getByRole('status').filter({ hasText: 'Key saved.' });
+	await expect(saved).toHaveText('Key saved. Soil temperature now comes from Agromonitoring.');
+	await expect(set).toBeVisible();
+	await expect(field).toHaveValue('');
+	// The sample taken on saving: 15°C from the stub, and its source named.
+	const banner = page.getByRole('banner');
+	await expect(banner.getByRole('listitem').filter({ hasText: 'Soil' })).toHaveText(/^Soil 59°F, /);
+	await expect(banner.getByText('Agromonitoring', { exact: true })).toBeVisible();
+	expect(await page.content()).not.toContain(key);
+	// Nor is it in the page as the server sends it, or in the data behind it.
+	await page.reload();
+	await expect(set).toBeVisible();
+	for (const path of ['/settings/yard', '/settings/yard/__data.json']) {
+		expect(await (await page.request.get(path)).text(), path).not.toContain(key);
+	}
+
+	await page.setViewportSize({ width: 375, height: 812 });
+	const remove = page.getByText('Remove the key', { exact: true });
+	for (const control of [field, save, remove]) {
+		expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	}
+	await remove.click();
+	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+	expect(results.violations).toEqual([]);
+	await page.getByRole('button', { name: 'Yes, remove the key' }).click();
+	await expect(set).toHaveCount(0);
 });

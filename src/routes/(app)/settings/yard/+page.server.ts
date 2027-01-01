@@ -28,7 +28,7 @@ export const actions: Actions = {
 		// The field is empty when a key is set, so saving it untouched must not remove that key.
 		if (!key.trim()) return fail(422, { agroProblem: 'Type the key first.' });
 		try {
-			await saveAgroKey(ctx, key);
+			return { agroSaved: await saveAgroKey(ctx, key) };
 		} catch (e) {
 			if (!(e instanceof AppError && e.code === 'invalid')) throw e;
 			return fail(422, { agroProblem: e.message });

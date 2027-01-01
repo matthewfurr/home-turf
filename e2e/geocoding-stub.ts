@@ -1,5 +1,6 @@
 // Stands in for Open-Meteo's place search, forecast and archive, and for Agromonitoring's polygons
-// and soil, so the end-to-end tests never reach the internet. A search for "unavailable" fails, as the real service would if it were down.
+// and soil, so the end-to-end tests never reach the internet. Agromonitoring refuses the key
+// "refused-key". A search for "unavailable" fails, as the real service would if it were down.
 import { createServer } from 'node:http';
 
 const columbia = {
@@ -35,7 +36,8 @@ createServer((request, response) => {
 		return;
 	}
 	if (pathname === '/agro/1.0/polygons' || pathname === '/agro/1.0/soil') {
-		response.writeHead(200, { 'content-type': 'application/json' });
+		const status = searchParams.get('appid') === 'refused-key' ? 401 : 200;
+		response.writeHead(status, { 'content-type': 'application/json' });
 		const soil = { dt: Math.floor(Date.now() / 1000), t10: 288.15, moisture: 0.2, t0: 290 };
 		response.end(JSON.stringify(pathname.endsWith('polygons') ? { id: 'stub-polygon' } : soil));
 		return;

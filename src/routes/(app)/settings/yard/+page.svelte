@@ -12,6 +12,8 @@
 	const id = $props.id();
 	const problem = $derived(form && 'agroProblem' in form ? form.agroProblem : undefined);
 
+	const saved = $derived(form && 'agroSaved' in form ? form.agroSaved : undefined);
+
 	// A summary cannot hold a Button, so it takes the button's classes. The linter cannot see the
 	// types of what a component's module script exports.
 	// eslint-disable-next-line @typescript-eslint/no-unsafe-call
@@ -58,6 +60,15 @@
 					{#if problem}<Field.Error id="{id}-error">{problem}</Field.Error>{/if}
 				</Field.Field>
 				<Button type="submit" class="self-start">Save key</Button>
+				<!-- Always in the page, as the yard form's is, so that it is announced. -->
+				<p role="status" class="text-sm font-semibold empty:absolute">
+					{#if saved?.sampled}
+						Key saved. Soil temperature now comes from Agromonitoring.
+					{:else if saved}
+						Key saved. Agromonitoring could not be reached just now, so the first reading will come
+						later.
+					{/if}
+				</p>
 			</form>
 			{#if data.agro.hasKey}
 				<!-- Opening this is the "are you sure", with or without JavaScript. -->

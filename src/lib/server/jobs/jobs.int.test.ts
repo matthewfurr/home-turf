@@ -68,7 +68,7 @@ describe('runDaily', () => {
 	});
 
 	it('takes one Agromonitoring sample when a key is set, and a refused key fails nothing', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await saveAgroKey(t.ctx(), 'k', agroStub({ status: 503 }));
 		try {
 			const weather = weatherStub();
 			const agro = agroStub();

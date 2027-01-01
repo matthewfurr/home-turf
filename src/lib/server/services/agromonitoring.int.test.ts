@@ -48,6 +48,9 @@ const openMeteo = (date: string, meanC: number) =>
 		fetchedAt: t.ctx().now
 	});
 
+/** Sets a key while the service is away, so that saving it reads and registers nothing. */
+const addKey = (key = 'k') => saveAgroKey(t.ctx(), key, agroStub({ status: 503 }));
+
 const account = async () => (await t.db.select().from(agromonitoring))[0];
 
 describe('the key', () => {
@@ -60,7 +63,7 @@ describe('the key', () => {
 	});
 
 	it('is trimmed, and only said to be there', async () => {
-		await saveAgroKey(t.ctx(), '  abc  ');
+		await addKey('  abc  ');
 		expect((await account()).apiKey).toBe('abc');
 		expect(await agroStatus(t.ctx())).toEqual({ hasKey: true });
 	});
@@ -73,18 +76,18 @@ describe('the key', () => {
 	});
 
 	it('keeps the polygon when saved again, and forgets it when it changes', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub());
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		expect((await account()).polygonId).toBe('polygon-1');
 		// It belongs to the account the old key was for.
-		await saveAgroKey(t.ctx(), 'other');
+		await addKey('other');
 		expect((await account()).polygonId).toBeNull();
 	});
 
 	it.each([null, '', '  '])('saved as %o is removed, with its readings', async (none) => {
 		await openMeteo('2027-03-15', 10);
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub());
 		await saveAgroKey(t.ctx(), none);
 		expect(await agroStatus(t.ctx())).toEqual({ hasKey: false });
@@ -96,6 +99,61 @@ describe('the key', () => {
 	});
 });
 
+describe('saving a key', () => {
+	it('takes a sample with it at once', async () => {
+		const fetchFn = agroStub({ t10C: 13 });
+		expect(await saveAgroKey(t.ctx(), 'k', fetchFn)).toEqual({ sampled: true });
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+		expect((await account()).polygonId).toBe('polygon-1');
+		expect(await latestSoil(t.ctx())).toMatchObject({
+			date: '2027-03-15',
+			meanC: 13,
+			source: 'agromonitoring'
+		});
+	});
+
+	it('does not save one the service refuses, and keeps the one that was there', async () => {
+		const message = 'Agromonitoring did not accept that key.';
+		const expected = { code: 'invalid', message, fields: { key: message } };
+		const refused = () => agroStub({ status: 401 });
+		await expect(saveAgroKey(t.ctx(), 'wrong', refused())).rejects.toMatchObject(expected);
+		expect(await account()).toBeUndefined();
+
+		await saveAgroKey(t.ctx(), 'k', agroStub());
+		await expect(saveAgroKey(t.ctx(), 'wrong', refused())).rejects.toMatchObject(expected);
+		expect(await account()).toMatchObject({ apiKey: 'k', polygonId: 'polygon-1' });
+		expect(await t.db.$count(agroSample)).toBe(1);
+	});
+
+	it('saves one that cannot be tried, and says nothing was read', async () => {
+		expect(await saveAgroKey(t.ctx(), 'k', agroStub({ status: 503 }))).toEqual({ sampled: false });
+		expect(await agroStatus(t.ctx())).toEqual({ hasKey: true });
+		expect(await t.db.$count(soilReading)).toBe(0);
+	});
+
+	it('keeps a polygon that was made before the service went away', async () => {
+		const answer = agroStub();
+		const fetchFn = vi.fn<typeof fetch>((input, init) =>
+			new URL(input as URL).pathname.endsWith('/soil')
+				? Promise.resolve(new Response('no', { status: 503 }))
+				: answer(input, init)
+		);
+		expect(await saveAgroKey(t.ctx(), 'k', fetchFn)).toEqual({ sampled: false });
+		expect((await account()).polygonId).toBe('polygon-1');
+	});
+
+	it('stores nothing of a place the yard left while it was tried', async () => {
+		const answer = agroStub();
+		const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+			await saveYard(t.ctx(), { ...yard, latitude: 35 });
+			return answer(input, init);
+		});
+		expect(await saveAgroKey(t.ctx(), 'k', fetchFn)).toEqual({ sampled: false });
+		expect(await account()).toMatchObject({ apiKey: 'k', polygonId: null });
+		expect(await t.db.$count(soilReading)).toBe(0);
+	});
+});
+
 describe('a sample', () => {
 	it('is not asked for without a key', async () => {
 		const fetchFn = agroStub();
@@ -104,7 +162,7 @@ describe('a sample', () => {
 	});
 
 	it('is not asked for before there is a yard', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await t.db.delete(yardTable);
 		const fetchFn = agroStub();
 		expect(await sampleAgroSoil(t.ctx(), fetchFn)).toBe(false);
@@ -112,7 +170,7 @@ describe('a sample', () => {
 	});
 
 	it('makes the polygon once', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		const fetchFn = agroStub();
 		expect(await sampleAgroSoil(t.ctx(), fetchFn)).toBe(true);
 		await sampleAgroSoil(t.ctx(), fetchFn);
@@ -121,7 +179,7 @@ describe('a sample', () => {
 	});
 
 	it('makes the day’s figure the mean of its samples', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub({ t10C: 12, at: new Date('2027-03-14T10:00:00Z') }));
 		// 15 March by UTC, and still the 14th in New York.
 		await sampleAgroSoil(t.ctx(), agroStub({ t10C: 14, at: new Date('2027-03-15T02:00:00Z') }));
@@ -134,7 +192,7 @@ describe('a sample', () => {
 	});
 
 	it('counts once when the service gives the same one twice', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub({ t10C: 12 }));
 		await sampleAgroSoil(t.ctx(), agroStub({ t10C: 12 }));
 		expect(await t.db.$count(agroSample)).toBe(1);
@@ -142,7 +200,7 @@ describe('a sample', () => {
 
 	it('leaves the readings as they are when the key stops working', async () => {
 		await openMeteo('2027-03-14', 10);
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await expect(sampleAgroSoil(t.ctx(), agroStub({ status: 401 }))).rejects.toMatchObject({
 			code: 'unauthorized'
 		});
@@ -156,7 +214,7 @@ describe('the figure for a day', () => {
 	it('is Agromonitoring’s where there is one, and Open-Meteo’s otherwise', async () => {
 		await openMeteo('2027-03-13', 10);
 		await openMeteo('2027-03-14', 11);
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub({ t10C: 13, at: new Date('2027-03-14T15:00:00Z') }));
 		expect(await listSoil(t.ctx(), march)).toMatchObject([
 			{ date: '2027-03-13', meanC: 10, source: 'open-meteo' },
@@ -180,7 +238,7 @@ describe('when the yard moves', () => {
 	const elsewhere = { ...yard, latitude: 35 };
 
 	it('forgets the polygon, and makes a new one at the next sample', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub());
 		await saveYard(t.ctx(), elsewhere);
 		expect(await account()).toMatchObject({ apiKey: 'k', polygonId: null });
@@ -202,15 +260,15 @@ describe('when the yard moves', () => {
 	};
 
 	it('does not keep a polygon made for the place it left', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		const fetchFn = meanwhile('/polygons', () => saveYard(t.ctx(), elsewhere));
 		expect(await sampleAgroSoil(t.ctx(), fetchFn)).toBe(false);
 		expect((await account()).polygonId).toBeNull();
-		expect(fetchFn).toHaveBeenCalledTimes(1);
+		expect(await t.db.$count(soilReading)).toBe(0);
 	});
 
 	it('does not store a sample of the place it left', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		const fetchFn = meanwhile('/soil', () => saveYard(t.ctx(), elsewhere));
 		expect(await sampleAgroSoil(t.ctx(), fetchFn)).toBe(false);
 		expect(await t.db.$count(agroSample)).toBe(0);
@@ -218,7 +276,7 @@ describe('when the yard moves', () => {
 	});
 
 	it('does not store a sample for a key removed during the fetch', async () => {
-		await saveAgroKey(t.ctx(), 'k');
+		await addKey();
 		const fetchFn = meanwhile('/soil', () => saveAgroKey(t.ctx(), null));
 		expect(await sampleAgroSoil(t.ctx(), fetchFn)).toBe(false);
 		expect(await t.db.$count(agroSample)).toBe(0);
