@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Place } from '#lib/server/geo/geocoding.ts';
+import { isMonthDay } from './dates';
 import { text as storedText } from './text';
 
 export type YardInput = {
@@ -45,12 +46,6 @@ function isTimeZone(value: string): boolean {
 	} catch {
 		return false;
 	}
-}
-
-/** A day that comes round each year. 2000 was a leap year, so 29 February counts. */
-function isMonthDay(value: string): boolean {
-	const date = new Date(`2000-${value}T00:00:00Z`);
-	return !Number.isNaN(date.getTime()) && date.toISOString().slice(5, 10) === value;
 }
 
 function monthDay(message: string) {
