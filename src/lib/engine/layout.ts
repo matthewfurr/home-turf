@@ -152,7 +152,7 @@ function countedFrom(
 	return { stepId, date: isOpen ? later(out.expectedOn, today) : out.expectedOn, happened: false };
 }
 
-/** The last day an item was done, once it is done everywhere it goes. */
+/** The last day an item was done, once none of its lines is left to do. */
 function itemDoneOn(itemId: string, step: StepIn, stored?: OccurrenceIn): PlainDate | null {
 	if (!stored) return null;
 	let lines = stored.lines.filter((l) => l.itemId === itemId);
@@ -161,8 +161,10 @@ function itemDoneOn(itemId: string, step: StepIn, stored?: OccurrenceIn): PlainD
 		const subjects = step.items.find((i) => i.id === itemId)?.facts.subjects ?? [];
 		if (!subjects.every((s) => lines.some((l) => l.subject === s))) return null;
 		lines = lines.filter((l) => subjects.includes(l.subject));
+		if (lines.some((l) => l.state === 'todo')) return null;
 	}
-	return lines.every((l) => l.state === 'done') ? latestOf(lines.map((l) => l.doneOn)) : null;
+	// A closed step has nothing left to do, even where a line was left out and never done.
+	return latestOf(lines.filter((l) => l.state === 'done').map((l) => l.doneOn));
 }
 
 /** A done or skipped occurrence. Nothing that happens later changes it. */

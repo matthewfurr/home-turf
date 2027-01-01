@@ -199,6 +199,11 @@ describe('a chain of steps', () => {
 		expect(dates(r)[2][1]).toBe('2027-05-18');
 		expect(r.occurrences.map((o) => o.basis.byHand)).toEqual([false, true, false]);
 		expect(r.occurrences[1].basis.movedDays).toBe(27);
+		expect(r.occurrences[1].basis.from).toEqual({
+			stepId: 's1',
+			date: '2027-03-03',
+			happened: true
+		});
 	});
 
 	it('does not move the rest when a step is skipped', () => {
@@ -265,6 +270,34 @@ describe('a step that counts from a named item', () => {
 		const steps = structuredClone(given.steps);
 		steps[1].items[0].facts.subjects.push('side');
 		expect(of(layOut({ ...given, steps }), 's3').expectedOn).toBe('2027-04-21');
+	});
+
+	const doneOnTheFront = line('fert', { state: 'done', doneOn: '2027-04-02' }, 'front');
+	const skippedOnTheBack = line('fert', { state: 'skipped' }, 'back');
+	const fromFert = { stepId: 's2', itemId: 'fert', date: '2027-04-02', happened: true };
+
+	it('counts from a named item done on one subject and skipped on the other', () => {
+		const r = layOut(after(named, { s2: (o) => skippedOnTheBack(doneOnTheFront(o)) }));
+		expect(of(r, 's3').expectedOn).toBe('2027-04-30');
+		expect(of(r, 's3').basis.from).toEqual(fromFert);
+	});
+
+	it('still counts from that item once another one closes the step later', () => {
+		const r = layOut(
+			after(named, { s2: (o) => done('2027-04-05')(skippedOnTheBack(doneOnTheFront(o))) })
+		);
+		expect(of(r, 's3').expectedOn).toBe('2027-04-30');
+		expect(of(r, 's3').basis.from).toEqual(fromFert);
+	});
+
+	it('counts from the named item in a closed step, though one of its lines was never done', () => {
+		const r = layOut(
+			after(named, {
+				s2: (o) => ({ ...doneOnTheFront(o), state: 'done', closedOn: '2027-04-05' })
+			})
+		);
+		expect(of(r, 's3').expectedOn).toBe('2027-04-30');
+		expect(of(r, 's3').basis.from).toEqual(fromFert);
 	});
 
 	it('counts from the whole step when the named item is never done', () => {
@@ -359,6 +392,9 @@ describe('a whenever step', () => {
 		const close = { w: done('2027-06-11') };
 		expect(
 			layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-14' })).occurrences
+		).toHaveLength(1);
+		expect(
+			layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-17' })).occurrences
 		).toHaveLength(1);
 		const second = layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-18' }));
 		expect(second.occurrences).toHaveLength(2);
