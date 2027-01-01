@@ -13,7 +13,7 @@ import { isFixed, isMilestone, isOneDay } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
-import { checkAreaInUse } from './areas';
+import { checkSubject } from './areas';
 import { recomputeAnchoredTasks } from './tasks';
 import { getYard, yardToday } from './yard-read';
 
@@ -82,20 +82,6 @@ function toEvent(row: typeof event.$inferSelect): YardEvent {
 		expectedBy,
 		fallback
 	};
-}
-
-/** The yard has no id to give, and an area has to be named, known and in use. */
-async function checkSubject(
-	ctx: Ctx,
-	subjectType: 'yard' | 'area',
-	subjectId: string | null
-): Promise<void> {
-	if (subjectType === 'yard') {
-		if (subjectId !== null) throw invalid('subjectId', 'The yard as a whole has no area.');
-		return;
-	}
-	if (subjectId === null) throw invalid('subjectId', 'Choose an area.');
-	await checkAreaInUse(ctx, subjectId, 'subjectId');
 }
 
 type Dates = Pick<YardEvent, (typeof dateFields)[number]>;

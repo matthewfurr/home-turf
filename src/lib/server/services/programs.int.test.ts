@@ -1,0 +1,361 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Trigger } from '../../engine/types';
+import { area, program, programItem, programStep } from '../db/schema';
+import { setupTestDb } from '../testing/db';
+import { testModule } from '../testing/engine-module';
+import { archiveArea, createArea } from './areas';
+import {
+	addItem,
+	addStep,
+	createProgram,
+	deleteItem,
+	deleteStep,
+	getProgram,
+	listPrograms,
+	updateItem,
+	updateStep
+} from './programs';
+
+let t: Awaited<ReturnType<typeof setupTestDb>>;
+const { registry } = testModule();
+
+beforeAll(async () => {
+	t = await setupTestDb();
+});
+beforeEach(async () => {
+	await t.db.delete(programItem);
+	await t.db.delete(programStep);
+	await t.db.delete(program);
+	await t.db.delete(area);
+});
+afterAll(async () => {
+	await t?.drop();
+});
+
+function date(on: string): Trigger {
+	return { kind: 'date', on, windowDays: 7 };
+}
+
+function after(stepId: string, itemId?: string): Trigger {
+	return { kind: 'after', stepId, itemId, minDays: 7, maxDays: 14 };
+}
+
+function lawn(name = 'Lawn') {
+	return createProgram(t.ctx(), { module: 'test', name }, registry);
+}
+
+function step(programId: string, title: string, trigger: Trigger = date('03-01')) {
+	return addStep(t.ctx(), programId, { title, trigger }, registry);
+}
+
+function item(stepId: string, label: string, position?: number) {
+	return addItem(t.ctx(), stepId, { payload: { label, subjects: ['front'] }, position }, registry);
+}
+
+async function order(programId: string) {
+	const { steps } = await getProgram(t.ctx(), programId);
+	return steps.map((s) => [s.position, s.title]);
+}
+
+async function labels(programId: string) {
+	const { steps } = await getProgram(t.ctx(), programId);
+	return steps[0].items.map((i) => [i.position, (i.payload as { label: string }).label]);
+}
+
+describe('programs', () => {
+	it('are about the whole yard unless told of an area', async () => {
+		const made = await lawn();
+		expect(made).toMatchObject({
+			module: 'test',
+			name: 'Lawn',
+			subjectType: 'yard',
+			subjectId: null,
+			steps: []
+		});
+		expect(await getProgram(t.ctx(), made.id)).toEqual(made);
+
+		const front = await createArea(t.ctx(), { name: 'Front', kind: 'lawn' });
+		const about = await createProgram(
+			t.ctx(),
+			{ module: 'test', name: 'Front', subjectType: 'area', subjectId: front.id },
+			registry
+		);
+		expect(about).toMatchObject({ subjectType: 'area', subjectId: front.id });
+	});
+
+	it('refuses a subject that does not fit', async () => {
+		const front = await createArea(t.ctx(), { name: 'Front', kind: 'lawn' });
+		const make = (subject: { subjectType?: 'yard' | 'area'; subjectId?: string }) =>
+			createProgram(t.ctx(), { module: 'test', name: 'Lawn', ...subject }, registry);
+		const refused = { code: 'invalid', fields: { subjectId: expect.any(String) as string } };
+
+		await expect(make({ subjectId: front.id })).rejects.toMatchObject(refused);
+		await expect(make({ subjectType: 'area' })).rejects.toMatchObject(refused);
+		await archiveArea(t.ctx(), front.id);
+		await expect(make({ subjectType: 'area', subjectId: front.id })).rejects.toMatchObject({
+			code: 'invalid',
+			fields: { subjectId: 'That area is archived.' }
+		});
+		expect(await listPrograms(t.ctx())).toEqual([]);
+	});
+
+	it('are listed by name, for one module if asked, without the archived', async () => {
+		const b = await lawn('B');
+		const a = await lawn('A');
+		const gone = await lawn('C');
+		await t.db.update(program).set({ archivedAt: t.ctx().now }).where(eq(program.id, gone.id));
+
+		expect((await listPrograms(t.ctx())).map((p) => p.id)).toEqual([a.id, b.id]);
+		expect(await listPrograms(t.ctx(), { module: 'test' })).toHaveLength(2);
+		expect(await listPrograms(t.ctx(), { module: 'nope' })).toEqual([]);
+	});
+
+	it('refuses a module it does not know', async () => {
+		for (const module of ['nope', 'constructor']) {
+			await expect(
+				createProgram(t.ctx(), { module, name: 'Lawn' }, registry)
+			).rejects.toMatchObject({ code: 'not_found' });
+		}
+	});
+
+	it('is not found by an id that names none', async () => {
+		for (const id of ['nope', 'a\0b']) {
+			await expect(getProgram(t.ctx(), id)).rejects.toMatchObject({ code: 'not_found' });
+			await expect(step(id, 'x')).rejects.toMatchObject({ code: 'not_found' });
+			await expect(item(id, 'x')).rejects.toMatchObject({ code: 'not_found' });
+			await expect(deleteStep(t.ctx(), id)).rejects.toMatchObject({ code: 'not_found' });
+			await expect(deleteItem(t.ctx(), id)).rejects.toMatchObject({ code: 'not_found' });
+		}
+	});
+});
+
+describe('steps', () => {
+	it('are added in order, and an untitled one is given a name', async () => {
+		const p = await lawn();
+		await addStep(t.ctx(), p.id, { trigger: date('03-01') }, registry);
+		await step(p.id, 'Second', date('04-01'));
+		expect(await order(p.id)).toEqual([
+			[1, 'Step 1'],
+			[2, 'Second']
+		]);
+	});
+
+	it('go where they are told, and the rest are renumbered', async () => {
+		const p = await lawn();
+		await step(p.id, 'A');
+		await step(p.id, 'B');
+		const c = await addStep(
+			t.ctx(),
+			p.id,
+			{ title: 'C', trigger: date('02-01'), position: 1 },
+			registry
+		);
+		expect(c.position).toBe(1);
+		expect(await order(p.id)).toEqual([
+			[1, 'C'],
+			[2, 'A'],
+			[3, 'B']
+		]);
+
+		const moved = await updateStep(t.ctx(), c.id, { position: 99 }, registry);
+		expect(moved.position).toBe(3);
+		expect(await order(p.id)).toEqual([
+			[1, 'A'],
+			[2, 'B'],
+			[3, 'C']
+		]);
+	});
+
+	it('are changed only where the patch says', async () => {
+		const p = await lawn();
+		const a = await addStep(
+			t.ctx(),
+			p.id,
+			{ title: 'A', trigger: date('03-01'), notes: 'Early' },
+			registry
+		);
+		const changed = await updateStep(t.ctx(), a.id, { trigger: date('05-01') }, registry);
+		expect(changed).toEqual({ ...a, trigger: date('05-01') });
+		expect(await updateStep(t.ctx(), a.id, {}, registry)).toEqual(changed);
+		expect(await updateStep(t.ctx(), a.id, { title: ' ' }, registry)).toMatchObject({
+			title: 'Step 1'
+		});
+	});
+
+	it('refuses a trigger that does not fit its kind', async () => {
+		const p = await lawn();
+		await expect(step(p.id, 'A', date('02-30'))).rejects.toMatchObject({
+			code: 'invalid',
+			fields: { 'trigger.on': expect.any(String) as string }
+		});
+		const a = await step(p.id, 'A');
+		await expect(
+			updateStep(t.ctx(), a.id, { trigger: date('02-30') }, registry)
+		).rejects.toMatchObject({ code: 'invalid' });
+		expect((await getProgram(t.ctx(), p.id)).steps).toEqual([a]);
+	});
+
+	it('count only from an earlier step of the same program, and an item of it', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const b = await step(p.id, 'B');
+		const ofB = await item(b.id, 'b');
+		const other = await step((await lawn('Other')).id, 'Elsewhere');
+		const refused = { code: 'invalid', message: 'Choose an earlier round.' };
+
+		for (const stepId of [b.id, other.id, 'nope']) {
+			await expect(
+				updateStep(t.ctx(), a.id, { trigger: after(stepId) }, registry)
+			).rejects.toMatchObject(refused);
+		}
+		await expect(
+			updateStep(t.ctx(), b.id, { trigger: after(b.id) }, registry)
+		).rejects.toMatchObject(refused);
+		await expect(
+			addStep(t.ctx(), p.id, { trigger: after(a.id), position: 1 }, registry)
+		).rejects.toMatchObject(refused);
+		await expect(step(p.id, 'C', after(a.id, ofB.id))).rejects.toMatchObject(refused);
+		expect(await order(p.id)).toEqual([
+			[1, 'A'],
+			[2, 'B']
+		]);
+
+		const ofA = await item(a.id, 'a');
+		const c = await step(p.id, 'C', after(a.id, ofA.id));
+		expect(c.trigger).toEqual(after(a.id, ofA.id));
+	});
+
+	it('are not deleted, nor moved below, while another counts from them', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		await step(p.id, 'B', after(a.id));
+		const conflict = { code: 'conflict', message: '“B” counts from this one. Change that first.' };
+
+		await expect(deleteStep(t.ctx(), a.id)).rejects.toMatchObject(conflict);
+		await expect(updateStep(t.ctx(), a.id, { position: 2 }, registry)).rejects.toMatchObject(
+			conflict
+		);
+		expect(await order(p.id)).toEqual([
+			[1, 'A'],
+			[2, 'B']
+		]);
+	});
+
+	it('are not moved above the one they count from', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const b = await step(p.id, 'B', after(a.id));
+		await expect(updateStep(t.ctx(), b.id, { position: 1 }, registry)).rejects.toMatchObject({
+			code: 'invalid',
+			message: 'Choose an earlier round.'
+		});
+		// With a trigger that no longer counts from it, the same move is fine.
+		await updateStep(t.ctx(), b.id, { position: 1, trigger: date('02-01') }, registry);
+		expect(await order(p.id)).toEqual([
+			[1, 'B'],
+			[2, 'A']
+		]);
+	});
+
+	it('are left out once deleted, and can no longer be counted from or changed', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const b = await step(p.id, 'B', after(a.id));
+		const c = await step(p.id, 'C');
+		const ofB = await item(b.id, 'b');
+		await deleteStep(t.ctx(), b.id);
+
+		expect(await order(p.id)).toEqual([
+			[1, 'A'],
+			[2, 'C']
+		]);
+		const [listed] = await listPrograms(t.ctx());
+		expect(listed.steps.map((s) => s.id)).toEqual([a.id, c.id]);
+		// Nothing counts from A any more.
+		await updateStep(t.ctx(), a.id, { position: 2 }, registry);
+		await expect(
+			updateStep(t.ctx(), c.id, { trigger: after(b.id) }, registry)
+		).rejects.toMatchObject({ code: 'invalid' });
+
+		const gone = { code: 'not_found' };
+		await expect(updateStep(t.ctx(), b.id, { title: 'x' }, registry)).rejects.toMatchObject(gone);
+		await expect(deleteStep(t.ctx(), b.id)).rejects.toMatchObject(gone);
+		await expect(item(b.id, 'x')).rejects.toMatchObject(gone);
+		await expect(deleteItem(t.ctx(), ofB.id)).rejects.toMatchObject(gone);
+
+		// The row stays, for the runs that did something of it.
+		const rows = await t.db.select().from(programStep);
+		expect(rows.find((row) => row.id === b.id)?.removedAt).toEqual(t.ctx().now);
+	});
+});
+
+describe('items', () => {
+	it('are stored as their module reads them', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const made = await item(a.id, 'Feed');
+		const payload = { label: 'Feed', subjects: ['front'], tags: [], adds: [] };
+		expect(made).toEqual({ id: made.id, stepId: a.id, position: 1, payload });
+		expect((await getProgram(t.ctx(), p.id)).steps[0].items).toEqual([made]);
+	});
+
+	it('are checked against their module', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const refused = { code: 'invalid', fields: { subjects: expect.any(String) as string } };
+		await expect(
+			addItem(t.ctx(), a.id, { payload: { label: 'x' } }, registry)
+		).rejects.toMatchObject(refused);
+		const made = await item(a.id, 'x');
+		await expect(
+			updateItem(t.ctx(), made.id, { payload: { label: 'y' } }, registry)
+		).rejects.toMatchObject(refused);
+		await expect(
+			addItem(t.ctx(), a.id, { payload: { label: '\0', subjects: ['front'] } }, registry)
+		).rejects.toMatchObject({ code: 'invalid' });
+		expect((await getProgram(t.ctx(), p.id)).steps[0].items).toEqual([made]);
+	});
+
+	it('go where they are told, and the rest are renumbered', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const one = await item(a.id, 'one');
+		await item(a.id, 'two');
+		await item(a.id, 'three', 1);
+		expect(await labels(p.id)).toEqual([
+			[1, 'three'],
+			[2, 'one'],
+			[3, 'two']
+		]);
+
+		const moved = await updateItem(t.ctx(), one.id, { position: 3 }, registry);
+		expect(moved).toEqual({ ...one, position: 3 });
+		await deleteItem(t.ctx(), (await getProgram(t.ctx(), p.id)).steps[0].items[0].id);
+		expect(await labels(p.id)).toEqual([
+			[1, 'two'],
+			[2, 'one']
+		]);
+		await expect(updateItem(t.ctx(), 'nope', { position: 1 }, registry)).rejects.toMatchObject({
+			code: 'not_found'
+		});
+	});
+
+	it('are not deleted while a step counts from them', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const counted = await item(a.id, 'counted');
+		const b = await step(p.id, 'B', after(a.id, counted.id));
+		await expect(deleteItem(t.ctx(), counted.id)).rejects.toMatchObject({
+			code: 'conflict',
+			message: '“B” counts from this one. Change that first.'
+		});
+
+		await updateStep(t.ctx(), b.id, { trigger: after(a.id) }, registry);
+		await deleteItem(t.ctx(), counted.id);
+		expect((await getProgram(t.ctx(), p.id)).steps[0].items).toEqual([]);
+		await expect(
+			updateStep(t.ctx(), b.id, { trigger: after(a.id, counted.id) }, registry)
+		).rejects.toMatchObject({ code: 'invalid' });
+	});
+});
