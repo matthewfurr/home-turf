@@ -1,7 +1,7 @@
 # Home Turf: product shape and foundation design
 
 Date: 2026-12-31
-Status: draft, awaiting approval
+Status: approved by the owner on 2026-12-31
 
 This document covers two things: the shape of the whole product, and a
 buildable design for the first project (the foundation). Each later project

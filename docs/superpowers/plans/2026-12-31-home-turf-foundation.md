@@ -6,7 +6,7 @@
 
 **Architecture:** One SvelteKit 3 app on Postgres. All rules live in server-side service modules that take a `Ctx` (database, actor, clock); pages (load functions and form actions) and `/api/v1` routes are thin callers of those services. Background jobs run in the same process through pg-boss.
 
-**Tech Stack:** SvelteKit 3, Svelte 5, TypeScript, Tailwind 4, shadcn-svelte, Drizzle + postgres.js, Better Auth (+ `@better-auth/api-key`), pg-boss, Zod 4, sveltekit-superforms, Vitest, Playwright, devenv + direnv, Docker.
+**Tech Stack:** SvelteKit 3, Svelte 5, TypeScript, Tailwind 4, shadcn-svelte, Drizzle + postgres.js, Better Auth (+ `@better-auth/api-key`), pg-boss, Zod 4, Vitest, Playwright, devenv + direnv, Docker.
 
 **Spec:** `docs/superpowers/specs/2026-12-31-home-turf-design.md` (sections 6 to 8 are this plan's scope; the sketch it references is in `docs/superpowers/specs/assets/`). Read both before starting any task.
 

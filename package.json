@@ -62,7 +62,6 @@
 		"shadcn-svelte": "1.8.2",
 		"svelte": "5.63.1",
 		"svelte-check": "4.8.2",
-		"svelte-sonner": "1.2.3",
 		"tailwind-variants": "3.3.1",
 		"tailwindcss": "4.3.5",
 		"topojson-client": "3.1.0",
