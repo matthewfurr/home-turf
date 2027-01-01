@@ -5,7 +5,7 @@ Date: 2026-12-31. Status: accepted.
 ## Decision
 
 The yard form's zone map is drawn from PRISM's 2023 Plant Hardiness Zone shapefiles, simplified and
-committed as `static/geo/phz-2023.topojson`.
+committed as `static/geo/phz-2023.topo.json`.
 
 ## Terms, as read on 2026-12-31
 

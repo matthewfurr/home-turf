@@ -11,7 +11,7 @@ function unpack(topology: Topology) {
 }
 
 /**
- * The hardiness zone at a point, from a zone topology such as `static/geo/phz-2023.topojson`: its
+ * The hardiness zone at a point, from a zone topology such as `static/geo/phz-2023.topo.json`: its
  * first object, a collection of areas each with a `zone` property. Null outside every area.
  */
 export function zoneAt(topology: Topology, longitude: number, latitude: number): string | null {

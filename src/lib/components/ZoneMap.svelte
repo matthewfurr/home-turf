@@ -61,7 +61,7 @@
 	}
 
 	async function fetchMap() {
-		const response = await fetch(asset('geo/phz-2023.topojson'));
+		const response = await fetch(asset('geo/phz-2023.topo.json'));
 		if (!response.ok) throw new Error(`The zone map answered ${response.status}`);
 		const topology = (await response.json()) as Topology;
 		return { topology, areas: draw(topology) };

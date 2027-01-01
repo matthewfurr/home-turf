@@ -1,4 +1,4 @@
-// Builds static/geo/phz-2023.topojson, the zone map the yard form draws, from PRISM's 2023
+// Builds static/geo/phz-2023.topo.json, the zone map the yard form draws, from PRISM's 2023
 // shapefiles. Run it from the repo root:
 //
 //   pnpm exec tsx scripts/build-zone-map.ts
@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node
 
 const source = 'https://prism.oregonstate.edu/phzm/data/2023';
 const downloads = 'tmp/zone-map-data'; // Git-ignored.
-const output = 'static/geo/phz-2023.topojson';
+// The name ends in .json so that the build precompresses it.
+const output = 'static/geo/phz-2023.topo.json';
 
 mkdirSync(downloads, { recursive: true });
 

@@ -90,7 +90,7 @@ test('the zone map suggests the zone at the yard, and a click on it chooses', as
 
 test('without the map data, the list alone chooses the zone', async ({ page }) => {
 	await page.context().addCookies(session);
-	await page.route('**/geo/phz-2023.topojson', (route) => route.abort());
+	await page.route('**/geo/phz-2023.topo.json', (route) => route.abort());
 	await page.goto('/setup/yard');
 	await expect(page.getByText('The zone map could not be loaded.')).toBeVisible();
 	await page.getByLabel('USDA hardiness zone').selectOption('8b');
@@ -177,7 +177,7 @@ test('a saved zone that differs from the map is kept, until the yard moves', asy
 test('a zone chosen while the map is loading is not replaced', async ({ page }) => {
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route('**/geo/phz-2023.topojson', async (route) => {
+	await page.route('**/geo/phz-2023.topo.json', async (route) => {
 		await held;
 		await route.continue();
 	});

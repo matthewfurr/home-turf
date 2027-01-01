@@ -1,6 +1,6 @@
 # Plant hardiness zone data
 
-`phz-2023.topojson` is made from the 2023 USDA Plant Hardiness Zone GIS datasets.
+`phz-2023.topo.json` is made from the 2023 USDA Plant Hardiness Zone GIS datasets.
 
 Source: PRISM Group, Oregon State University, https://prism.oregonstate.edu, accessed 31 Dec 2026.
 
