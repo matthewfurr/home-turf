@@ -1,8 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { registry } from '../testing/fixtures/data/sample-kind';
+import { z } from 'zod';
+import { baseEntry } from './kinds';
 import { readDataDir } from './files';
 
 const fixtures = path.resolve(import.meta.dirname, '../testing/fixtures/data');
@@ -131,5 +133,33 @@ describe('readDataDir', () => {
 		expect(problems[0].message).toContain('notez');
 		expect(problems[1].message).toContain('titel');
 		expect(problems[2].message).toContain('sorces');
+	});
+
+	it('takes nothing for a kind that is not strict, and says where', async () => {
+		const loose = { sample: baseEntry.extend({ extra: z.object({}).optional() }) };
+		const { entries, problems } = await readDataDir(path.join(fixtures, 'good'), loose);
+		expect(entries).toEqual([]);
+		expect(problems.map((p) => p.file)).toEqual(['sample/alpha.yaml', 'sample/beta.yaml']);
+		expect(problems[0].message).toContain('not strict at extra');
+	});
+
+	it('reports every file beside the kind folders but the README', async () => {
+		await write('README.md', '# Data');
+		await write('.DS_Store', 'x');
+		await write('notes.txt', 'x');
+		await write('sample', 'x');
+		const { problems } = await readDataDir(dir, registry);
+		expect(problems.map((p) => p.file)).toEqual(['notes.txt', 'sample']);
+	});
+
+	it('does not follow a link, to a folder or to a file', async () => {
+		const outside = path.join(fixtures, 'good', 'sample');
+		await write('sample/.gitkeep', '');
+		await symlink(outside, path.join(dir, 'linked'));
+		await symlink(path.join(outside, 'alpha.yaml'), path.join(dir, 'sample/alpha.yaml'));
+		const { entries, problems } = await readDataDir(dir, registry);
+		expect(entries).toEqual([]);
+		expect(problems.map((p) => p.file)).toEqual(['linked', 'sample/alpha.yaml']);
+		for (const problem of problems) expect(problem.message).toContain('link');
 	});
 });

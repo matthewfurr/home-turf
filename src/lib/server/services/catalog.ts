@@ -5,8 +5,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { readDataDir, unstorable, type FileProblem } from '../catalog/files';
-import { kinds, type KindRegistry } from '../catalog/kinds';
+import { scanDataDir, unstorable, type FileProblem } from '../catalog/files';
+import { kinds, kindSchema, type KindRegistry } from '../catalog/kinds';
 import { AppError, type Ctx } from '../context';
 import type { Db } from '../db/index';
 import { catalogEntry, catalogOverride } from '../db/schema';
@@ -47,10 +47,9 @@ function entryNotFound(): AppError {
 }
 
 function schemaFor(registry: KindRegistry, kind: string) {
-	if (!Object.hasOwn(registry, kind)) {
-		throw new AppError('not_found', 'There is no such kind of data.');
-	}
-	return registry[kind];
+	const schema = kindSchema(registry, kind);
+	if (!schema) throw new AppError('not_found', 'There is no such kind of data.');
+	return schema;
 }
 
 function checkStorable(value: unknown): void {
@@ -100,11 +99,9 @@ export async function loadCatalog(
 	if (missing) {
 		console.warn(`Data folder not found at ${opts.dir}. No reference data was loaded or retired.`);
 	}
-	const { entries, problems } = await readDataDir(opts.dir, opts.registry);
+	const { entries, problems, unread } = await scanDataDir(opts.dir, opts.registry);
 
-	// A file that is there but cannot be used keeps its entry from being retired. A problem names
-	// such a file, or a folder that could not be read, which keeps everything in it.
-	const unread = new Set(problems.map((p) => p.file.replace(/\.ya?ml$/, '')));
+	// A file that is there but cannot be used keeps its entry from being retired.
 	const isUnread = (kind: string, slug: string) =>
 		missing || unread.has('.') || unread.has(kind) || unread.has(entryKey(kind, slug));
 
@@ -117,25 +114,34 @@ export async function loadCatalog(
 		);
 
 		let loaded = 0;
+		const slugTaken = (kind: string, slug: string) =>
+			problems.push({
+				file: `${kind}/${slug}.yaml`,
+				message: 'Skipped: an entry a user added has this slug.'
+			});
 		for (const { kind, slug, data } of entries) {
 			const row = stored.get(entryKey(kind, slug));
 			if (row?.origin === 'user') {
-				problems.push({
-					file: `${kind}/${slug}.yaml`,
-					message: 'Skipped: an entry a user added has this slug.'
-				});
+				slugTaken(kind, slug);
 				continue;
 			}
-			loaded += 1;
 			const contentHash = hash(data);
-			if (row && row.contentHash === contentHash && row.retiredAt === null) continue;
-			await tx
+			if (row && row.contentHash === contentHash && row.retiredAt === null) {
+				loaded += 1;
+				continue;
+			}
+			const written = await tx
 				.insert(catalogEntry)
 				.values({ kind, slug, origin: 'bundled', data, contentHash })
 				.onConflictDoUpdate({
 					target: [catalogEntry.kind, catalogEntry.slug],
-					set: { data, contentHash, retiredAt: null }
-				});
+					set: { data, contentHash, retiredAt: null },
+					// A user may have added one since the rows were read.
+					setWhere: eq(catalogEntry.origin, 'bundled')
+				})
+				.returning({ slug: catalogEntry.slug });
+			if (written.length > 0) loaded += 1;
+			else slugTaken(kind, slug);
 		}
 
 		const inFiles = new Set(entries.map((e) => entryKey(e.kind, e.slug)));

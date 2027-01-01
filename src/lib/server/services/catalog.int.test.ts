@@ -1,7 +1,8 @@
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseEntry, type KindRegistry } from '../catalog/kinds';
 import type { Actor } from '../context';
@@ -140,6 +141,62 @@ describe('loading bundled data', () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+
+	it('retires nothing of a kind that is not strict', async () => {
+		const loose = { sample: baseEntry.strip() };
+		const r = await load(v1, loose);
+		expect(r).toMatchObject({ loaded: 0, retired: 0 });
+		expect(r.problems.length).toBe(2);
+		expect(await slugs()).toEqual(['alpha', 'beta']);
+	});
+
+	it('retires despite a stray file named like a kind', async () => {
+		const dir = await mkdtemp(path.join(tmpdir(), 'ht-data-'));
+		try {
+			await writeFile(path.join(dir, 'sample.yaml'), 'x: 1\n');
+			await writeFile(path.join(dir, 'sample.yml'), 'x: 1\n');
+			const r = await load(dir);
+			expect(r.problems.map((p) => p.file)).toEqual(['sample.yaml', 'sample.yml']);
+			expect(r.retired).toBe(2);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('retires nothing behind a link it will not follow', async () => {
+		const dir = await mkdtemp(path.join(tmpdir(), 'ht-data-'));
+		try {
+			await symlink(path.join(v1, 'sample'), path.join(dir, 'sample'));
+			expect(await load(dir)).toMatchObject({ loaded: 0, retired: 0 });
+			await rm(path.join(dir, 'sample'));
+			await mkdir(path.join(dir, 'sample'));
+			await symlink(path.join(v1, 'sample/alpha.yaml'), path.join(dir, 'sample/alpha.yaml'));
+			expect(await load(dir)).toMatchObject({ loaded: 0, retired: 1 });
+			expect(await slugs()).toEqual(['alpha']);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('never changes a user entry added while it is loading', async () => {
+		let pending: ReturnType<typeof load> | undefined;
+		await t.db.transaction(async (tx) => {
+			// Not committed yet, so the load does not see it and goes on to write its own.
+			await createUserEntry({ ...t.ctx(), db: tx }, 'sample', { ...mine, slug: 'gamma' }, registry);
+			pending = load(mixed);
+			await vi.waitFor(async () => {
+				const waiting = await t.db.execute(
+					sql`select 1 from pg_stat_activity
+						where datname = current_database() and wait_event_type = 'Lock'`
+				);
+				expect(waiting.length).toBeGreaterThan(0);
+			});
+		});
+		const r = await pending;
+		expect(r?.problems.map((p) => p.file)).toEqual(['sample/beta.yaml', 'sample/gamma.yaml']);
+		expect(r?.loaded).toBe(1);
+		expect(await get('gamma')).toMatchObject({ origin: 'user', data: { name: 'Mine' } });
 	});
 
 	it('takes no notice of the order of keys', async () => {
@@ -321,6 +378,28 @@ describe('user entries', () => {
 		});
 		expect(await get('mine')).toBeNull();
 		expect((await get('alpha'))?.overriddenFields).toEqual(['rate']);
+	});
+
+	it('refuses a slug or a name too long to keep', async () => {
+		for (const long of [{ slug: 'a'.repeat(5000) }, { name: 'n'.repeat(121) }]) {
+			await expect(
+				createUserEntry(t.ctx(), 'sample', { ...mine, ...long }, registry)
+			).rejects.toMatchObject({ code: 'invalid' });
+		}
+		await expect(override('alpha', 'name', 'n'.repeat(121))).rejects.toMatchObject({
+			code: 'invalid'
+		});
+	});
+
+	it('is not written for a kind that is not strict', async () => {
+		const loose = { sample: baseEntry.extend({ rate: z.number(), more: z.object({}).optional() }) };
+		await expect(createUserEntry(t.ctx(), 'sample', mine, loose)).rejects.toThrow(
+			'not strict at more'
+		);
+		await expect(setOverride(t.ctx(), 'sample', 'alpha', 'rate', 1, loose)).rejects.toThrow(
+			'not strict at more'
+		);
+		expect((await get('alpha'))?.data.rate).toBe(12);
 	});
 
 	it('cannot be overridden yet', async () => {
