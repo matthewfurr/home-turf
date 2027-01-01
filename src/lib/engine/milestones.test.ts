@@ -140,6 +140,43 @@ describe('expectedOn', () => {
 		});
 	});
 
+	it('moves past a day that is the last the forecast covers', () => {
+		expect(expectedOn({ ...base, forecast: cold('2027-02-09', 16) })?.on).toBe('2027-02-25');
+	});
+
+	it('never expects a day the readings have ruled out', () => {
+		const readings = cold('2027-02-20', 21);
+		expect(expectedOn({ ...base, forecast: [], readings })).toEqual({
+			on: '2027-03-13',
+			by: 'history'
+		});
+		expect(expectedOn({ ...none, readings, fallback: '03-01' })).toEqual({
+			on: '2027-03-13',
+			by: 'fallback'
+		});
+	});
+
+	it('leaves the day as it is when nothing has been read or forecast this year', () => {
+		expect(
+			expectedOn({
+				...base,
+				readings: cold('2026-12-01', 20),
+				forecast: []
+			})
+		).toEqual({ on: '2027-02-24', by: 'history' });
+	});
+
+	it('does not move the day out of the year', () => {
+		expect(
+			expectedOn({
+				...none,
+				watch: { ...watch, direction: 'falls', value: 21.1 },
+				forecast: warm('2027-12-20', 16, 25),
+				fallback: '11-01'
+			})?.on
+		).toBe('2027-12-31');
+	});
+
 	it('uses the module’s date when there is no past data, and nothing when there is neither', () => {
 		expect(expectedOn({ ...none, fallback: '03-01' })).toEqual({
 			on: '2027-03-01',

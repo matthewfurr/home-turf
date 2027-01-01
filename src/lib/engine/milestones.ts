@@ -65,12 +65,16 @@ export function expectedOn(a: {
 	const monthDay = usual ?? a.fallback;
 	if (!monthDay) return null;
 
-	// The forecast shows no crossing, so no day it covers can be expected.
-	const lastForecast = a.forecast
+	// No crossing shows in the year's readings or forecast, so no day they cover can be expected.
+	const lastKnown = [...a.readings, ...a.forecast]
 		.map((day) => day.date)
+		.filter((date) => date.startsWith(`${a.year}-`))
 		.sort()
 		.at(-1);
 	let on = monthDayInYear(monthDay, a.year);
-	if (lastForecast && on <= lastForecast) on = addDays(lastForecast, 1);
+	if (lastKnown && on <= lastKnown) on = addDays(lastKnown, 1);
+	// There is one a year, so the day never leaves it.
+	const yearEnd = monthDayInYear('12-31', a.year);
+	if (on > yearEnd) on = yearEnd;
 	return { on, by: usual ? 'history' : 'fallback' };
 }
