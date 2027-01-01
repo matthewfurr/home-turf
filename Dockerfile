@@ -15,6 +15,8 @@ FROM base AS production-deps
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 # This stage runs on the build machine's architecture with install scripts off, so a native binary
 # would be the wrong one, or missing, in an image built for another platform.
+# A stage built for the target platform runs that platform's code, so .github/workflows/release.yml
+# would then need an emulator (QEMU) again.
 RUN found="$(find node_modules -name '*.node')"; if [ -n "$found" ]; then \
 	echo "A production dependency ships a native binary. Install production-deps for the target \
 platform (drop --platform=\$BUILDPLATFORM from this stage) before building: $found" >&2; exit 1; fi

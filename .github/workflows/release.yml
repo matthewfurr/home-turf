@@ -25,8 +25,8 @@ jobs:
         with:
           persist-credentials: false
       # No emulator (QEMU) is needed: the Dockerfile's build stages run on $BUILDPLATFORM and its
-      # final stage only copies files, so nothing executes arm64 code. A RUN in the final stage would
-      # change that.
+      # final stage only copies files, so nothing executes arm64 code. A RUN in the final stage, or in
+      # any stage built for the target platform, would change that.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # This job can push packages, so it takes no binary from the Actions cache.
