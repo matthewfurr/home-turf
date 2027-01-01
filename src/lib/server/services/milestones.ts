@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { addDays, type PlainDate } from '../../dates';
-import { crossing, expectedOn, PAST_YEARS, type Watch } from '../../engine/milestones';
+import { crossing, expectedOn, PAST_YEARS, searchStart, type Watch } from '../../engine/milestones';
 import { seriesOf } from '../../engine/triggers';
 import { AppError, type Ctx } from '../context';
 import { event } from '../db/schema';
@@ -33,7 +33,8 @@ const historyOf = (ctx: Ctx, measure: Measure, year: number) =>
 
 /**
  * The year's milestone for a watched reading, made if it is not there. A new one is expected when
- * the stored readings say, or failing them on `fallback`, an 'MM-DD'.
+ * the stored readings say, or failing them on `fallback`, an 'MM-DD'. The fallback is stored, and a
+ * different one given later takes its place.
  */
 export async function ensureMilestone(
 	ctx: Ctx,
@@ -44,9 +45,15 @@ export async function ensureMilestone(
 ): Promise<YardEvent> {
 	const series = seriesOf(watch);
 	const theOne = and(eq(event.kind, 'milestone'), eq(event.series, series), eq(event.year, year));
-	const find = () => ctx.db.select({ id: event.id }).from(event).where(theOne);
+	const find = () =>
+		ctx.db.select({ id: event.id, fallback: event.fallback }).from(event).where(theOne);
 	const [existing] = await find();
-	if (existing) return getEvent(ctx, existing.id);
+	if (existing) {
+		if (fallback && fallback !== existing.fallback) {
+			await ctx.db.update(event).set({ fallback }).where(theOne);
+		}
+		return getEvent(ctx, existing.id);
+	}
 
 	const measure = registry[watch.measure];
 	if (!measure) throw new AppError('invalid', 'Home Turf has no such reading.');
@@ -77,7 +84,8 @@ export async function ensureMilestone(
 			subjectType: 'yard',
 			expectedStart: expected.on,
 			expectedEnd: expected.on,
-			expectedBy: expected.by
+			expectedBy: expected.by,
+			fallback
 		})
 		// Another request can have made it meanwhile.
 		.onConflictDoNothing();
@@ -88,11 +96,12 @@ export async function ensureMilestone(
 /**
  * Brings the milestones of this year and next up to date with the readings: those that have happened
  * are confirmed, and the rest are expected when the readings and the forecast now say. One confirmed
- * by hand is left alone. Returns how many changed.
+ * by hand is left alone, as is one whose readings do not go back far enough. A null forecast means
+ * the weather was away: what a forecast can move then stays where it is. Returns how many changed.
  */
 export async function refreshMilestones(
 	ctx: Ctx,
-	soilForecast: SoilDay[],
+	soilForecast: SoilDay[] | null,
 	registry: MeasureRegistry = measures
 ): Promise<number> {
 	const today = await yardToday(ctx);
@@ -121,7 +130,7 @@ async function refreshOne(
 	ctx: Ctx,
 	id: string,
 	today: PlainDate,
-	soilForecast: SoilDay[],
+	soilForecast: SoilDay[] | null,
 	registry: MeasureRegistry
 ): Promise<boolean> {
 	return ctx.db.transaction(async (tx) => {
@@ -136,6 +145,10 @@ async function refreshOne(
 		const measure = registry[watch.measure];
 		if (!measure) return false;
 
+		// Readings that begin after the search does would pass their first day off as the first.
+		const [earliest] = await measure.daily(inTx, `${year}-01-01`, `${year}-12-31`);
+		if (earliest && earliest.date > searchStart(watch.direction, year)) return false;
+
 		const readings = await readingsOf(inTx, measure, year, today);
 		const happened = crossing(readings, watch, year);
 		let next: Partial<typeof event.$inferInsert>;
@@ -145,6 +158,8 @@ async function refreshOne(
 		} else {
 			// What has happened is no longer expected.
 			if (row.actualStart) return false;
+			// Without its forecast the date would move back, and the tasks with it.
+			if (measure.hasForecast && !soilForecast) return false;
 			const lately = await measure.daily(inTx, addDays(today, -STALE_DAYS), today);
 			if (!lately.length) return false;
 			const expected = expectedOn({
@@ -153,12 +168,11 @@ async function refreshOne(
 				today,
 				readings,
 				forecast:
-					measure.id === 'soil_temp'
+					measure.hasForecast && soilForecast
 						? soilForecast.map(({ date, meanC }) => ({ date, value: meanC }))
 						: [],
 				history: await historyOf(inTx, measure, year),
-				// With nothing else to go on, the date it has serves as the usual one.
-				fallback: row.expectedStart.slice(5)
+				fallback: row.fallback ?? undefined
 			});
 			if (!expected) return false;
 			const { on, by } = expected;
@@ -172,14 +186,24 @@ async function refreshOne(
 	});
 }
 
-/** Takes back what the readings confirmed, for when they were of a place the yard has left. */
+/**
+ * Takes back what the readings confirmed this year and next, for when they were of a place the yard
+ * has left. Past years keep theirs, which nothing would confirm again.
+ */
 export async function resetMilestones(ctx: Ctx): Promise<void> {
 	await ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
+		const year = Number((await yardToday(inTx)).slice(0, 4));
 		const reset = await tx
 			.update(event)
 			.set({ actualStart: null, actualEnd: null, actualBy: null })
-			.where(and(eq(event.kind, 'milestone'), eq(event.actualBy, 'engine')))
+			.where(
+				and(
+					eq(event.kind, 'milestone'),
+					eq(event.actualBy, 'engine'),
+					inArray(event.year, [year, year + 1])
+				)
+			)
 			.returning({ id: event.id });
 		for (const { id } of reset) await afterEventDatesChanged(inTx, id);
 	});

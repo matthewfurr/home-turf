@@ -85,7 +85,9 @@ export const event = pgTable(
 		// Who gave the actual dates, so that the engine never changes what a person said.
 		actualBy: text('actual_by', { enum: ['engine', 'hand'] }),
 		// What a milestone's expected date rests on.
-		expectedBy: text('expected_by', { enum: ['forecast', 'history', 'fallback'] })
+		expectedBy: text('expected_by', { enum: ['forecast', 'history', 'fallback'] }),
+		// The usual 'MM-DD' a module gave for a milestone, kept for when nothing else says.
+		fallback: text('fallback')
 	},
 	(table) => [
 		unique('event_series_year').on(table.kind, table.series, table.year),

@@ -230,6 +230,10 @@ const eventData: JsonSchema = {
 			type: ['string', 'null'],
 			enum: ['forecast', 'history', 'fallback', null],
 			description: "What a milestone's expected date rests on."
+		},
+		fallback: {
+			type: ['string', 'null'],
+			description: 'The usual MM-DD of a milestone, used when no readings say. Null otherwise.'
 		}
 	}
 };

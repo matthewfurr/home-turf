@@ -78,6 +78,13 @@
       "when": 1798839591881,
       "tag": "0010_fast_proemial_gods",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798843633466,
+      "tag": "0011_amazing_champions",
+      "breakpoints": true
     }
   ]
 }

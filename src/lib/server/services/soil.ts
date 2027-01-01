@@ -58,29 +58,46 @@ export async function refreshWeather(
 }
 
 /**
- * Fetches soil temperature for the five full calendar years before this one, one request a year, so
- * that there are past years to compare with. It does nothing once a reading more than 400 days old
- * is stored. The years are stored together at the end: if one of them fails nothing is kept, since
- * a part of them would pass for the whole and the rest would never be asked for again. Returns how
- * many days it stored: none without a yard, or when the yard moved meanwhile.
+ * Fetches soil temperature for the five full calendar years before this one, so that there are past
+ * years to compare with, and for this year up to the first day stored of it, so that the year is
+ * whole. The past years are asked for until a reading more than 400 days old is stored, and this
+ * year until its readings reach January 1. It is one request a year, and all are stored together at
+ * the end: if one of them fails nothing is kept, since a part would pass for the whole and the rest
+ * would never be asked for again. Returns how many days it stored: none without a yard, or when the
+ * yard moved meanwhile.
  */
 export async function backfillSoilHistory(ctx: Ctx, fetchFn?: typeof fetch): Promise<number> {
 	const profile = await getYard(ctx);
 	if (!profile) return 0;
 	const { latitude, longitude, timeZone } = profile;
 	const today = await yardToday(ctx, profile);
+	const thisYear = Number(today.slice(0, 4));
+	const newYear = `${thisYear}-01-01`;
 
+	const ranges: { from: PlainDate; to: PlainDate }[] = [];
 	const old = await ctx.db.$count(
 		soilReading,
 		and(fromOpenMeteo, lt(soilReading.date, addDays(today, -400)))
 	);
-	if (old) return 0;
+	if (!old) {
+		for (let year = thisYear - 5; year < thisYear; year++) {
+			ranges.push({ from: `${year}-01-01`, to: `${year}-12-31` });
+		}
+	}
+	const [first] = await ctx.db
+		.select({ date: soilReading.date })
+		.from(soilReading)
+		.where(and(fromOpenMeteo, gte(soilReading.date, newYear)))
+		.orderBy(asc(soilReading.date))
+		.limit(1);
+	// With nothing stored of this year, every finished day of it is missing.
+	const firstStored = first?.date ?? today;
+	if (firstStored > newYear) ranges.push({ from: newYear, to: addDays(firstStored, -1) });
+	if (!ranges.length) return 0;
 
-	const thisYear = Number(today.slice(0, 4));
 	// By date, since one insert cannot write the same day twice.
 	const days = new Map<PlainDate, SoilDay>();
-	for (let year = thisYear - 5; year < thisYear; year++) {
-		const range = { from: `${year}-01-01`, to: `${year}-12-31` };
+	for (const range of ranges) {
 		const got = await fetchSoilHistory({ latitude, longitude, timeZone, ...range }, fetchFn);
 		for (const day of got) days.set(day.date, day);
 	}

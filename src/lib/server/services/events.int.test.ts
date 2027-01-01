@@ -83,7 +83,8 @@ describe('frost events', () => {
 			series: '',
 			watch: null,
 			actualBy: null,
-			expectedBy: null
+			expectedBy: null,
+			fallback: null
 		});
 		expect(evs[1].title).toBe('First fall frost');
 		expect(await t.db.$count(event)).toBe(4); // 2027, and 2028 from saving the yard
@@ -237,7 +238,8 @@ describe('events', () => {
 			series: '',
 			watch: null,
 			actualBy: null,
-			expectedBy: null
+			expectedBy: null,
+			fallback: null
 		});
 		const done = await confirmEvent(t.ctx(), bloom.id, { edge: 'end', date: '2027-04-02' });
 		expect([done.actualStart, done.actualEnd]).toEqual([null, '2027-04-02']);

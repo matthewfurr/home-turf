@@ -32,6 +32,7 @@ export type YardEvent = {
 	watch: (typeof event.$inferSelect)['watch'];
 	actualBy: 'engine' | 'hand' | null;
 	expectedBy: 'forecast' | 'history' | 'fallback' | null;
+	fallback: string | null;
 };
 export type EventInput = {
 	title: string;
@@ -64,7 +65,7 @@ function checkEventId(id: string): void {
 function toEvent(row: typeof event.$inferSelect): YardEvent {
 	const { id, kind, title, subjectType, subjectId } = row;
 	const { expectedStart, expectedEnd, actualStart, actualEnd } = row;
-	const { series, watch, actualBy, expectedBy } = row;
+	const { series, watch, actualBy, expectedBy, fallback } = row;
 	return {
 		id,
 		kind,
@@ -78,7 +79,8 @@ function toEvent(row: typeof event.$inferSelect): YardEvent {
 		series,
 		watch,
 		actualBy,
-		expectedBy
+		expectedBy,
+		fallback
 	};
 }
 

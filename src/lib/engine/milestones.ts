@@ -8,16 +8,21 @@ const DAYS_RUNNING = 3;
 /** How many past years say when it usually happens. */
 export const PAST_YEARS = 5;
 
+/** The day a value is first looked for: a falling one from July 1, so a cold spring is not autumn. */
+export function searchStart(direction: Watch['direction'], year: number): PlainDate {
+	return monthDayInYear(direction === 'rises' ? '01-01' : '07-01', year);
+}
+
 /**
  * The first day of the year that begins three days running at or past the value, or null.
- * A falling value is looked for from July 1, so a cold spring is not read as autumn.
+ * It is looked for from `searchStart`.
  */
 export function crossing(
 	days: DayValue[],
 	watch: Pick<Watch, 'direction' | 'value'>,
 	year: number
 ): PlainDate | null {
-	const from = monthDayInYear(watch.direction === 'rises' ? '01-01' : '07-01', year);
+	const from = searchStart(watch.direction, year);
 	const to = monthDayInYear('12-31', year);
 	// A date given twice keeps its later value.
 	const values = new Map(days.map((day) => [day.date, day.value]));

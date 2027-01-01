@@ -128,31 +128,35 @@ describe('past soil temperature', () => {
 		expect(await stored()).toBe(before);
 	});
 
-	it('fetches five past years once', async () => {
+	it('fetches five past years and the start of this one, once', async () => {
 		const fetchFn = historyStub();
-		expect(await backfillSoilHistory(t.ctx(), fetchFn)).toBe(10);
+		expect(await backfillSoilHistory(t.ctx(), fetchFn)).toBe(12);
 		expect(
 			fetchFn.mock.calls.map(([input]) => {
 				const { searchParams } = new URL(input as URL);
 				return [searchParams.get('start_date'), searchParams.get('end_date')];
 			})
-		).toEqual([2022, 2023, 2024, 2025, 2026].map((year) => [`${year}-01-01`, `${year}-12-31`]));
-		// What was just stored is old enough to stop a second round.
+		).toEqual([
+			...[2022, 2023, 2024, 2025, 2026].map((year) => [`${year}-01-01`, `${year}-12-31`]),
+			['2027-01-01', '2027-03-06']
+		]);
+		// What was just stored is old enough, and far enough back, to stop a second round.
 		expect(await backfillSoilHistory(t.ctx(), fetchFn)).toBe(0);
-		expect(fetchFn).toHaveBeenCalledTimes(5);
+		expect(fetchFn).toHaveBeenCalledTimes(6);
 	});
 
 	it('stores a day once when two answers give it', async () => {
 		await t.db.delete(soilReading);
 		const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(forecast())));
 		expect(await backfillSoilHistory(t.ctx(), fetchFn)).toBe(24);
-		expect(fetchFn).toHaveBeenCalledTimes(5);
+		expect(fetchFn).toHaveBeenCalledTimes(6);
 		expect(await stored()).toBe(24);
 	});
 
 	it.each([
-		{ age: 400, requests: 5 },
-		{ age: 401, requests: 0 }
+		{ age: 400, requests: 6 },
+		// Only this year, which has nothing stored.
+		{ age: 401, requests: 1 }
 	])('with a reading $age days old, makes $requests requests', async ({ age, requests }) => {
 		await t.db.delete(soilReading);
 		await t.db.insert(soilReading).values({
@@ -167,6 +171,45 @@ describe('past soil temperature', () => {
 		const fetchFn = historyStub();
 		await backfillSoilHistory(t.ctx(), fetchFn);
 		expect(fetchFn).toHaveBeenCalledTimes(requests);
+	});
+});
+
+describe('earlier this year', () => {
+	const reading = (date: string) => ({
+		date,
+		depthCm: SOIL_DEPTH_CM,
+		source: 'open-meteo' as const,
+		meanC: 10,
+		minC: 9,
+		maxC: 11,
+		fetchedAt: t.ctx().now
+	});
+	/** Stores the past years' mark and this year from a day on, and says what the backfill asked. */
+	async function asked(firstOfYear: string, now?: Date) {
+		await saveYard(t.ctx(), yard);
+		await t.db.delete(soilReading);
+		await t.db.insert(soilReading).values([reading('2025-06-01'), reading(firstOfYear)]);
+		const fetchFn = historyStub();
+		await backfillSoilHistory(t.ctx(undefined, now), fetchFn);
+		return fetchFn.mock.calls.map(([input]) => {
+			const { searchParams } = new URL(input as URL);
+			return [searchParams.get('start_date'), searchParams.get('end_date')];
+		});
+	}
+
+	it('asks once for January 1 up to the first day stored', async () => {
+		expect(await asked('2027-02-01')).toEqual([['2027-01-01', '2027-01-31']]);
+		expect((await listSoil(t.ctx(), { from: '2027-01-01', to: '2027-01-31' }))[0].date).toBe(
+			'2027-01-01'
+		);
+	});
+
+	it('asks for nothing when the readings reach January 1', async () => {
+		expect(await asked('2027-01-01')).toEqual([]);
+	});
+
+	it('asks for nothing of this year on January 1', async () => {
+		expect(await asked('2026-12-31', new Date('2027-01-01T16:00:00Z'))).toEqual([]);
 	});
 });
 

@@ -11,12 +11,15 @@ export type Measure = {
 	/** One value for each day there is a reading for, the earliest first. */
 	daily(ctx: Ctx, from: PlainDate, to: PlainDate): Promise<DayValue[]>;
 	title(watch: Watch): string;
+	/** Whether days to come are forecast for it, which can move an expected date. */
+	hasForecast: boolean;
 };
 export type MeasureRegistry = Record<string, Measure>;
 
 export const measures: MeasureRegistry = {
 	soil_temp: {
 		id: 'soil_temp',
+		hasForecast: true,
 		daily: async (ctx, from, to) =>
 			(await listSoil(ctx, { from, to })).map(({ date, meanC }) => ({ date, value: meanC })),
 		title: ({ direction, value }) =>
@@ -24,6 +27,7 @@ export const measures: MeasureRegistry = {
 	},
 	rain: {
 		id: 'rain',
+		hasForecast: false,
 		daily: async (ctx, from, to) =>
 			(await listRain(ctx, { from, to })).map(({ date, totalMm }) => ({ date, value: totalMm })),
 		title: ({ direction, value }) =>
