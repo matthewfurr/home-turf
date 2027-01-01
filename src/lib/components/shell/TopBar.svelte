@@ -58,7 +58,7 @@
 			<DropdownMenu.Trigger
 				class="flex min-h-11 min-w-11 shrink-0 items-center justify-end gap-1 rounded-md text-sm font-bold focus-visible:outline-3 focus-visible:outline-ring"
 			>
-				<span class="max-w-24 truncate md:max-w-48">{user.name}</span>
+				<span class="max-w-24 truncate max-[374px]:max-w-10 md:max-w-48">{user.name}</span>
 				<ChevronDownIcon class="size-4 shrink-0" strokeWidth={3} aria-hidden="true" />
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end">

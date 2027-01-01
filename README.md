@@ -32,7 +32,7 @@ Set `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` in `.env`, which says how to ma
 
 - **The first person to open the app creates the owner account.** Open it and create yours straight after the first start.
 - **On a server reachable from the internet**, set `BIND_ADDRESS=127.0.0.1` in `.env` and put an HTTPS reverse proxy on the same host in front (below). Create the owner account as soon as the proxy is up.
-- A host firewall such as ufw does not filter ports that Docker publishes. Binding to `127.0.0.1` is how you close the port, on Docker Engine 28 or later (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
+- A host firewall such as ufw does not filter ports that Docker publishes. Binding to `127.0.0.1` is how you close the port, on Docker Engine 28.3.3 or later (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
 - With the default `BIND_ADDRESS` (`0.0.0.0`), the app is published on IPv4 only.
 
 ```bash
@@ -55,7 +55,7 @@ ADDRESS_HEADER="X-Forwarded-For"
 XFF_DEPTH="1"
 ```
 
-Before Docker Engine 28, other machines on the same network segment can reach a port published to `127.0.0.1`, so on older Docker that setting alone does not close the port.
+Use Docker Engine 28.3.3 or later to rely on the `127.0.0.1` binding. On older versions, other machines on the same network segment may still reach the port.
 
 `ORIGIN` is the public address, `ADDRESS_HEADER` is the header your proxy puts the visitor's address in, and `XFF_DEPTH` is how many proxies are in front of the app.
 

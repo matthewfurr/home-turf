@@ -41,6 +41,9 @@ const openList = (page: Page, name: string) =>
 	page.getByRole('navigation', { name: 'Lists' }).getByRole('link', { name }).click();
 const openTool = (page: Page, name: string) =>
 	page.getByRole('navigation', { name: 'Tools' }).getByRole('link', { name }).click();
+/** The link of a day in the month grid. Whole, or 'March 2' would be found in 'March 23' too. */
+const dayLink = (page: Page, date: string, today: string) =>
+	page.getByRole('link', { name: new RegExp(`^${formatLongDate(date, today)}\\b`) });
 
 test('a new install, from the owner to a finished task read back over the API', async ({
 	page,
@@ -93,10 +96,7 @@ test('a new install, from the owner to a finished task read back over the API', 
 
 	// Then an event about it, from the Calendar.
 	await openTool(jo, 'Calendar');
-	await jo
-		.getByRole('table')
-		.getByRole('link', { name: formatLongDate(today, today) })
-		.click();
+	await dayLink(jo, today, today).click();
 	await jo.getByRole('link', { name: 'Add an event' }).click();
 	await jo.getByLabel('Title').fill(bloom);
 	await jo.getByLabel('About').selectOption({ label: area });
@@ -112,7 +112,10 @@ test('a new install, from the owner to a finished task read back over the API', 
 	await jo.getByLabel('Title').fill(job);
 	await jo.getByLabel('Area', { exact: true }).selectOption({ label: area });
 	await jo.getByLabel('After an event').check();
-	await jo.getByLabel('Event', { exact: true }).selectOption({ index: 1 });
+	// By its title: a frost date can be in the list too, and ahead of it.
+	const events = jo.getByLabel('Event', { exact: true });
+	const choice = await events.locator('option', { hasText: bloom }).getAttribute('value');
+	await events.selectOption(choice);
 	await jo.getByLabel('Count from').selectOption('end');
 	await jo.getByRole('button', { name: 'Add task' }).click();
 	await expect(jo.getByRole('status')).toContainText(`“${job}” is saved`);
@@ -122,12 +125,17 @@ test('a new install, from the owner to a finished task read back over the API', 
 	await expect(row(jo, job)).toContainText(formatDate(bloomEnd, today));
 	await openTool(jo, 'Calendar');
 	await expect(jo.getByRole('table').getByRole('link', { name: bloom }).first()).toBeVisible();
+	// The task is there too, on its first day, which can be in next month.
+	await jo.goto(`/calendar?month=${bloomEnd.slice(0, 7)}`);
+	const dueDay = jo.getByRole('cell').filter({ has: dayLink(jo, bloomEnd, today) });
+	await expect(dueDay.getByRole('link', { name: job })).toBeVisible();
 
 	// Confirming that it finished today brings the task forward.
 	await openTool(jo, 'This Week');
 	const card = jo.getByRole('article', { name: bloom });
 	await card.getByRole('button', { name: 'Finished today' }).click();
-	await expect(card).toContainText('Finished today');
+	// Only a confirmed edge can be undone. The button that was clicked reads 'Finished today' itself.
+	await expect(card.getByRole('button', { name: 'Undo finished' })).toBeVisible();
 	await expect(row(jo, job)).toContainText(/until \w+day/i);
 
 	// Done, it moves to Done.
@@ -162,6 +170,10 @@ test('a new install, from the owner to a finished task read back over the API', 
 			{ timeout: 15_000 }
 		)
 		.toContainEqual(expect.objectContaining({ meanC: 14.5, minC: 14.5, maxC: 14.5 }));
+
+	// The top bar reads it when a page loads.
+	await page.goto('/week');
+	await expect(page.getByRole('banner')).toContainText('Soil 58°F');
 
 	expect(await read(`log?taskId=${tasks[0].id}`)).toMatchObject([
 		{ taskTitle: job, action: 'done', actorType: 'user', actorName: member.name }

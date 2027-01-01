@@ -116,9 +116,11 @@ test('an event is added from a day, confirmed, edited and deleted', async ({ pag
 	expect(await outline(page, bloom)).toEqual(['dashed']);
 
 	// It starts on the 10th. A day in the middle of it says so too, with nothing more to tab to.
+	// Not a Sunday, where the bar's second piece starts.
+	const middle = new Date(`${month}-14`).getUTCDay() === 0 ? 13 : 14;
 	const later = grid(page)
 		.getByRole('cell')
-		.filter({ has: page.getByRole('link', { name: longDate(`${month}-14`) }) });
+		.filter({ has: page.getByRole('link', { name: longDate(`${month}-${middle}`) }) });
 	await expect(later).toContainText(`Also on this day: ${bloom}`);
 
 	const detail = panel(page, 'Event');

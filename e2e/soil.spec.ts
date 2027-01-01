@@ -1,6 +1,7 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import postgres from 'postgres';
+import { todayInZone } from '../src/lib/dates';
 import { databaseUrls } from './database';
 
 // The daily job ran before there was a yard, so these put the readings there themselves.
@@ -18,7 +19,7 @@ test.afterAll(async () => {
 
 /** Leaves one reading of 14.5°C, so many days before today in the yard. */
 async function readingFrom(daysAgo: number): Promise<string> {
-	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format();
+	const today = todayInZone(new Date(), 'America/New_York');
 	const day = new Date(Date.parse(today) - daysAgo * 86_400_000);
 	await sql`delete from soil_reading`;
 	await sql`insert into soil_reading
