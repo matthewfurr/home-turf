@@ -11,6 +11,12 @@ vite.config.ts.timestamp-*
 .env.*
 !.env.example
 
+# Database backups
+home-turf*.sql
+backup*.sql
+*.sql.part
+*.dump
+
 # devenv and direnv
 .devenv*
 devenv.local.nix

@@ -7,7 +7,7 @@ import { AppError } from './lib/server/context';
 import { db } from './lib/server/db/index';
 import { resetPassword } from './lib/server/services/accounts';
 
-const USAGE = 'Usage: pnpm cli reset-password <email>';
+const USAGE = 'Usage: reset-password <email>';
 
 async function run([command, email, ...rest]: string[]): Promise<void> {
 	if (command !== 'reset-password' || !email || rest.length > 0) {

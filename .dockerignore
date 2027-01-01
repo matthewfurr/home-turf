@@ -3,6 +3,14 @@
 .env.*
 **/.env
 **/.env.*
+devenv.local.nix
+devenv.local.yaml
+
+# Database backups. Not every .sql file: drizzle/ holds the migrations.
+**/home-turf*.sql
+**/backup*.sql
+**/*.sql.part
+**/*.dump
 
 .git
 .github

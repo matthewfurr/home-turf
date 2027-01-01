@@ -28,7 +28,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - '${PORT:-3000}:3000'
+      - '${BIND_ADDRESS:-0.0.0.0}:${PORT:-3000}:3000'
     environment:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/home_turf
       ORIGIN: ${ORIGIN:?Set ORIGIN in .env to the address people open the app at}

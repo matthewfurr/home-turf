@@ -13,6 +13,11 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # into build/.
 FROM base AS production-deps
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+# This stage runs on the build machine's architecture with install scripts off, so a native binary
+# would be the wrong one, or missing, in an image built for another platform.
+RUN found="$(find node_modules -name '*.node')"; if [ -n "$found" ]; then \
+	echo "A production dependency ships a native binary. Install production-deps for the target \
+platform (drop --platform=\$BUILDPLATFORM from this stage) before building: $found" >&2; exit 1; fi
 
 FROM base AS build
 RUN pnpm install --frozen-lockfile
@@ -22,10 +27,14 @@ COPY . .
 RUN DATABASE_URL=postgres://build.invalid/none pnpm build
 
 FROM ${NODE_IMAGE}
+LABEL org.opencontainers.image.title="Home Turf" \
+	org.opencontainers.image.description="Self-hosted yard care: tasks, calendar and soil temperature" \
+	org.opencontainers.image.source="https://github.com/matthewfurr/home-turf" \
+	org.opencontainers.image.licenses="GPL-3.0-only"
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=production-deps /app/node_modules ./node_modules
-COPY package.json ./
+COPY package.json LICENSE ./
 # static/ is already inside build/client.
 COPY --from=build /app/build ./build
 COPY drizzle ./drizzle

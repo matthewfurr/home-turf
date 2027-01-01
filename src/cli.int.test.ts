@@ -42,8 +42,8 @@ test('reset-password prints only the new password, which signs in', async () => 
 
 test.each([
 	[['reset-password', 'nobody@example.com'], 'No account uses that email address.\n'],
-	[['reset-password'], 'Usage: pnpm cli reset-password <email>\n'],
-	[[], 'Usage: pnpm cli reset-password <email>\n']
+	[['reset-password'], 'Usage: reset-password <email>\n'],
+	[[], 'Usage: reset-password <email>\n']
 ])('%j fails with a plain message', async (args, message) => {
 	await expect(cli(...args)).rejects.toMatchObject({ code: 1, stdout: '', stderr: message });
 });

@@ -6,65 +6,121 @@ Early days: the app is still being built, so there is not much to see yet.
 
 ## Self-hosting
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose v2, and git. It runs on amd64 and arm64, and everything it needs is free.
+You need [Docker](https://docs.docker.com/get-docker/) Engine 25 or later with Docker Compose 2.20.2 or later, and git. It runs on amd64 and arm64, and everything it needs is free.
+
+Get the code and make your settings file:
 
 ```bash
 git clone https://github.com/matthewfurr/home-turf.git
 cd home-turf
-cp .env.example .env   # then set POSTGRES_PASSWORD and BETTER_AUTH_SECRET
+cp .env.example .env
+```
+
+Set `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` in `.env`, which says how to make each. Then, before you start it:
+
+- **The first person to open the app creates the owner account.** Open it and create yours straight after the first start.
+- **On a server reachable from the internet**, set `BIND_ADDRESS=127.0.0.1` in `.env` and put an HTTPS reverse proxy on the same host in front (below). Create the owner account as soon as the proxy is up.
+- A host firewall such as ufw does not filter ports that Docker publishes. Binding to `127.0.0.1` is how you close the port.
+
+```bash
 docker compose up -d --build --wait
 curl -fsS http://localhost:3000/healthz
 ```
 
-`.env` says how to make each secret. The last command prints `{"ok":true}`. A variable set in your shell wins over the same one in `.env`, so in a developer checkout run `docker compose` outside the devenv environment.
+The last command prints `{"ok":true}`. A variable set in your shell wins over the same one in `.env`, so in a developer checkout run `docker compose` outside the devenv environment.
 
-Then open <http://localhost:3000> and create the first account, which is the owner's, and set up your yard. To use it from another machine, set `ORIGIN` in `.env` to the address you type there (for example `http://192.168.1.20:3000`) and run `docker compose up -d` again. The app refuses form posts from any other address. Over plain HTTP, passwords cross your network unencrypted, so use HTTPS for anything beyond a network you trust.
+Then open <http://localhost:3000>, create the owner account and set up your yard. To use it from another machine on a network you trust, set `ORIGIN` in `.env` to the address you type there (for example `http://192.168.1.20:3000`) and run `docker compose up -d --wait` again. The app refuses form posts from any other address. Over plain HTTP, passwords cross the network unencrypted, so use HTTPS anywhere else.
 
 ### Behind a reverse proxy
 
-Serve it over HTTPS and set these in `.env`, then run `docker compose up -d`:
+Serve it over HTTPS and set these in `.env`, then run `docker compose up -d --wait`:
 
 ```bash
-ORIGIN="https://yard.example.com"   # the public address
-ADDRESS_HEADER="X-Forwarded-For"    # the header your proxy puts the visitor's address in
-XFF_DEPTH="1"                       # how many proxies are in front of the app
+ORIGIN="https://yard.example.com"
+BIND_ADDRESS="127.0.0.1"
+ADDRESS_HEADER="X-Forwarded-For"
+XFF_DEPTH="1"
 ```
+
+`ORIGIN` is the public address, `ADDRESS_HEADER` is the header your proxy puts the visitor's address in, and `XFF_DEPTH` is how many proxies are in front of the app.
 
 Sign-in attempts are limited per visitor address. Without `ADDRESS_HEADER`, every visitor appears to have the proxy's address, so one person can use up everyone's attempts. The limit is kept in memory and resets when the app restarts.
 
-With `ADDRESS_HEADER` set, the app believes that header, so let visitors reach it only through the proxy. If the proxy runs on the same machine, change the app's port in `compose.yaml` to `'127.0.0.1:${PORT:-3000}:3000'`. Otherwise block the port with a firewall.
+Set `ADDRESS_HEADER` and `XFF_DEPTH` only when the app can be reached through the proxy and no other way. Otherwise a visitor can forge the header and get past the limit.
 
 ### Upgrading
 
-Back up first, then:
+Back up first (below), then:
 
 ```bash
 git pull
-docker compose up -d --build --wait
-```
-
-Database changes are applied when the app starts. A new major version of Postgres cannot read the old one's data: if an upgrade changes the `postgres:` line in `compose.yaml`, back up before pulling, remove the old database volume (`docker compose down -v`, which deletes the data) and restore into the new one.
-
-### Backup and restore
-
-Everything is in the database. `.env` is not, so keep a copy of it somewhere safe as well. To back up:
-
-```bash
-docker compose exec -T db pg_dump -U postgres home_turf > home-turf-backup.sql
-```
-
-To restore, which **replaces everything in the database** with the backup:
-
-```bash
-docker compose up -d --wait db
-docker compose stop app
-docker compose exec -T db dropdb -U postgres --force home_turf
-docker compose exec -T db createdb -U postgres home_turf
-docker compose exec -T db psql -U postgres -d home_turf -q -v ON_ERROR_STOP=1 < home-turf-backup.sql
+docker compose pull db
+docker compose build --pull
 docker compose up -d --wait
 ```
 
-The backup holds password hashes and your yard's location, so store it privately.
+The two pulls fetch newer base images, which is how security fixes to them reach you. Database changes are applied when the app starts.
+
+#### A new major version of Postgres
+
+A new major version cannot read the old one's data. If an upgrade changes the `postgres:` line in `compose.yaml`, do this in this order:
+
+1. Back up with the commands below, while the old version is still running.
+2. Check the file: this prints one line ending in `database dump complete`.
+
+   ```bash
+   grep '^-- PostgreSQL database dump complete' "$f"
+   ```
+
+3. **Only after that check**, remove the containers and the database volume. This deletes the data:
+
+   ```bash
+   docker compose down -v
+   ```
+
+4. Get the new version and start the database alone:
+
+   ```bash
+   git pull
+   docker compose pull db
+   docker compose build --pull
+   docker compose up -d --wait db
+   ```
+
+5. Restore the backup with the commands below.
+
+### Backup and restore
+
+Everything is in the database. `.env` is not, so keep a copy of it somewhere safe as well. To back up, into a folder in your home directory, under a new name each time:
+
+```bash
+mkdir -p ~/home-turf-backups && chmod 700 ~/home-turf-backups
+f=~/home-turf-backups/home-turf-$(date +%Y%m%d-%H%M%S).sql
+docker compose exec -T db pg_dump -U postgres home_turf > "$f.part" &&
+  mv "$f.part" "$f" &&
+  echo "Backed up to $f"
+```
+
+If it does not print `Backed up to`, there is no new backup. The file holds password hashes and your yard's location, so store it privately.
+
+**Restoring replaces everything in the database** with what is in the backup. Set the first line to the file you want, then paste the rest:
+
+```bash
+f=~/home-turf-backups/home-turf-YYYYMMDD-HHMMSS.sql
+test -s "$f" &&
+  grep -q '^-- PostgreSQL database dump complete' "$f" &&
+  docker compose up -d --wait db &&
+  docker compose exec -T db dropdb -U postgres --if-exists --force home_turf_restore &&
+  docker compose exec -T db createdb -U postgres home_turf_restore &&
+  docker compose exec -T db psql -U postgres -d home_turf_restore -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction < "$f" &&
+  docker compose stop app &&
+  docker compose exec -T db dropdb -U postgres --if-exists --force home_turf &&
+  docker compose exec -T db psql -U postgres -c 'alter database home_turf_restore rename to home_turf' &&
+  docker compose up -d --wait &&
+  echo "Restored from $f"
+```
+
+The backup is loaded into a second database first, and your data is replaced only if all of it loads. If it does not print `Restored from`, look at the last error.
 
 ### Resetting a password
 
