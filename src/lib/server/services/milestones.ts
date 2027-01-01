@@ -28,6 +28,20 @@ function readingsOf(ctx: Ctx, measure: Measure, year: number, today: PlainDate) 
 	return measure.daily(ctx, `${year}-01-01`, yesterday < yearEnd ? yesterday : yearEnd);
 }
 
+/**
+ * Whether the year's readings go back to where the search starts, or there are none of it yet. Ones
+ * that begin later would pass their first day off as the first, so nothing is judged from them.
+ */
+async function reachesSearchStart(
+	ctx: Ctx,
+	measure: Measure,
+	{ direction }: Watch,
+	year: number
+): Promise<boolean> {
+	const [earliest] = await measure.daily(ctx, `${year}-01-01`, `${year}-12-31`);
+	return !earliest || earliest.date <= searchStart(direction, year);
+}
+
 const historyOf = (ctx: Ctx, measure: Measure, year: number) =>
 	measure.daily(ctx, `${year - PAST_YEARS}-01-01`, `${year - 1}-12-31`);
 
@@ -62,7 +76,9 @@ export async function ensureMilestone(
 		watch,
 		year,
 		today,
-		readings: await readingsOf(ctx, measure, year, today),
+		readings: (await reachesSearchStart(ctx, measure, watch, year))
+			? await readingsOf(ctx, measure, year, today)
+			: [],
 		forecast: [],
 		history: await historyOf(ctx, measure, year),
 		fallback
@@ -145,9 +161,7 @@ async function refreshOne(
 		const measure = registry[watch.measure];
 		if (!measure) return false;
 
-		// Readings that begin after the search does would pass their first day off as the first.
-		const [earliest] = await measure.daily(inTx, `${year}-01-01`, `${year}-12-31`);
-		if (earliest && earliest.date > searchStart(watch.direction, year)) return false;
+		if (!(await reachesSearchStart(inTx, measure, watch, year))) return false;
 
 		const readings = await readingsOf(inTx, measure, year, today);
 		const happened = crossing(readings, watch, year);

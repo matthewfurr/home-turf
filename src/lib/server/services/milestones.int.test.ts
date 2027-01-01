@@ -121,6 +121,12 @@ describe('ensureMilestone', () => {
 		expect(made).toMatchObject({ expectedStart: '2027-03-08', expectedBy: 'history' });
 	});
 
+	it("does not go by this year's readings when they begin after the search does", async () => {
+		await soil('2027-02-01', 42);
+		const made = await ensureMilestone(t.ctx(), watch, 2027, '03-01');
+		expect(made).toMatchObject({ expectedStart: '2027-03-01', expectedBy: 'fallback' });
+	});
+
 	it('asks for a usual date when it has nothing to go on', async () => {
 		await expect(ensureMilestone(t.ctx(), watch, 2027)).rejects.toMatchObject({
 			code: 'invalid',
