@@ -125,8 +125,15 @@
 		<Input {name} {value} aria-label="{label}, as month and day" placeholder="MM-DD" />
 	</noscript>
 	<Field.Description>
-		<a href={lookup.href} target="_blank" rel="external noopener noreferrer">{lookup.text}</a>
-		(opens in a new tab)
+		<!-- The whole line is the link, and on a phone it is tall enough to tap. -->
+		<a
+			href={lookup.href}
+			target="_blank"
+			rel="external noopener noreferrer"
+			class="max-md:flex max-md:min-h-11 max-md:items-center"
+		>
+			{lookup.text} (opens in a new tab)
+		</a>
 	</Field.Description>
 	{#if error}<Field.Error id="{id}-error">{error}</Field.Error>{/if}
 </Field.Field>

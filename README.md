@@ -2,9 +2,19 @@
 
 [![CI](https://github.com/matthewfurr/home-turf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/matthewfurr/home-turf/actions/workflows/ci.yml)
 
-Self-hosted web app for looking after your yard: square foot garden beds, lawn care, and plant and tree maintenance.
+Self-hosted web app for looking after your yard. The foundation is built; today it has:
 
-Early days: the app is still being built, so there is not much to see yet.
+- A yard profile: location, USDA hardiness zone and average frost dates.
+- Events, such as a bloom or a frost date, and tasks. A task can follow an event, and moves when the event does.
+- This Week, which lists what is due and coming up, and a Calendar.
+- The daily soil temperature at your location.
+- Accounts for your household by invite link, and an API for your own scripts and tools.
+
+Coming next, in this order: lawn care, then plants and trees, then square foot garden beds.
+
+See [Self-hosting](#self-hosting) to run it and [Developing](#developing) to work on it.
+
+![The This Week screen: tasks due now, one of them overdue, beside cards for the events happening around now](docs/images/this-week.png)
 
 ## Self-hosting
 
@@ -22,7 +32,8 @@ Set `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` in `.env`, which says how to ma
 
 - **The first person to open the app creates the owner account.** Open it and create yours straight after the first start.
 - **On a server reachable from the internet**, set `BIND_ADDRESS=127.0.0.1` in `.env` and put an HTTPS reverse proxy on the same host in front (below). Create the owner account as soon as the proxy is up.
-- A host firewall such as ufw does not filter ports that Docker publishes. Binding to `127.0.0.1` is how you close the port.
+- A host firewall such as ufw does not filter ports that Docker publishes. Binding to `127.0.0.1` is how you close the port, on Docker Engine 28 or later (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
+- With the default `BIND_ADDRESS` (`0.0.0.0`), the app is published on IPv4 only.
 
 ```bash
 docker compose up -d --build --wait
@@ -43,6 +54,8 @@ BIND_ADDRESS="127.0.0.1"
 ADDRESS_HEADER="X-Forwarded-For"
 XFF_DEPTH="1"
 ```
+
+Before Docker Engine 28, other machines on the same network segment can reach a port published to `127.0.0.1`, so on older Docker that setting alone does not close the port.
 
 `ORIGIN` is the public address, `ADDRESS_HEADER` is the header your proxy puts the visitor's address in, and `XFF_DEPTH` is how many proxies are in front of the app.
 
@@ -122,7 +135,12 @@ test -s "$f" &&
   echo "Restored from $f"
 ```
 
-The backup is loaded into a second database first, and your data is replaced only if all of it loads. If it does not print `Restored from`, look at the last error.
+The backup is loaded into a second database first, and your data is replaced only if all of it loads. If it does not print `Restored from`, the restore did not finish. Two of the checks stop it without printing anything:
+
+- `test -s` stops if the file named in the first line does not exist or is empty.
+- `grep` stops if the file lacks the line that ends a complete dump, which means it was cut off or is not a backup made as above.
+
+Any other stop prints an error. **If the restore did not finish, fix the cause and run the whole block again before you start the app.**
 
 ### Resetting a password
 
@@ -149,18 +167,18 @@ The app is at <http://localhost:5173>.
 
 On every pull request and push to `main`, CI type-checks, lints, validates the data files, runs the unit, integration and end-to-end tests, and builds the app and the Docker image.
 
-| Script                  | What it does                               |
-| ----------------------- | ------------------------------------------ |
-| `dev`                   | Run the dev server on its own              |
-| `tests`                 | Run unit, integration and end-to-end tests |
-| `lint`                  | Check formatting and lint                  |
-| `db-migrate`            | Apply database migrations                  |
-| `data-validate`         | Validate the data files                    |
-| `pnpm check`            | Type-check                                 |
-| `pnpm format`           | Format the code                            |
-| `pnpm test:unit`        | Unit tests                                 |
-| `pnpm test:integration` | Integration tests (needs Postgres running) |
-| `pnpm test:e2e`         | End-to-end tests (downloads Chromium once) |
+| Script                  | What it does                                                        |
+| ----------------------- | ------------------------------------------------------------------- |
+| `dev`                   | Run the dev server on its own                                       |
+| `tests`                 | Run unit, integration and end-to-end tests (needs Postgres running) |
+| `lint`                  | Check formatting and lint                                           |
+| `db-migrate`            | Apply database migrations                                           |
+| `data-validate`         | Validate the data files                                             |
+| `pnpm check`            | Type-check                                                          |
+| `pnpm format`           | Format the code                                                     |
+| `pnpm test:unit`        | Unit tests                                                          |
+| `pnpm test:integration` | Integration tests (needs Postgres running)                          |
+| `pnpm test:e2e`         | End-to-end tests (needs Postgres running; downloads Chromium once)  |
 
 ### Releases
 

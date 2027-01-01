@@ -30,7 +30,10 @@
 		<p class="mt-1 text-pretty">
 			A key lets Home Assistant or a script read and change the yard. It cannot manage accounts or
 			keys. The
-			<a class="underline" href={resolve('/api/v1/openapi.json')}>API description</a>
+			<!-- Padding on a link in a sentence makes it taller to tap without moving the lines. -->
+			<a class="underline max-md:py-[13px]" href={resolve('/api/v1/openapi.json')}>
+				API description
+			</a>
 			says how to use one.
 		</p>
 		{#if data.keys.length === 0}

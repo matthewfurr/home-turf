@@ -299,7 +299,7 @@
 					href="https://prism.oregonstate.edu"
 					target="_blank"
 					rel="external noopener noreferrer"
-					class="underline underline-offset-2 focus-visible:outline-3 focus-visible:outline-ring"
+					class="underline underline-offset-2 focus-visible:outline-3 focus-visible:outline-ring max-md:py-[15px]"
 				>
 					PRISM Group, Oregon State University
 				</a>

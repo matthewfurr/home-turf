@@ -30,17 +30,18 @@
 </script>
 
 <header
-	class="flex min-h-14 items-center gap-x-4 border-b-2 border-ink bg-panel px-3 md:min-h-12 md:px-4"
+	class="flex min-h-14 items-center gap-x-2 border-b-2 border-ink bg-panel px-3 md:min-h-12 md:gap-x-4 md:px-4"
 >
 	<a
 		href={resolve('/(app)/home')}
-		class="mr-auto flex min-h-11 items-center gap-2 rounded-md font-display text-xl leading-none font-extrabold focus-visible:outline-3 focus-visible:outline-ring"
+		class="mr-auto flex min-h-11 shrink-0 items-center gap-2 rounded-md font-display text-xl leading-none font-extrabold whitespace-nowrap focus-visible:outline-3 focus-visible:outline-ring"
 	>
 		<img src="/icons/favicon.svg" alt="" width="34" height="34" />
 		Home Turf
 	</a>
+	<!-- A short line each on a phone, where the three would not fit beside the name. -->
 	<ul
-		class="flex flex-wrap justify-end gap-x-2 text-sm font-semibold text-ink-soft tabular-nums [&>li+li]:before:mr-2 [&>li+li]:before:content-['·']"
+		class="flex min-w-0 flex-wrap justify-end gap-x-2 text-sm font-semibold text-ink-soft tabular-nums max-md:flex-col max-md:items-end max-md:text-xs md:[&>li+li]:before:mr-2 md:[&>li+li]:before:content-['·']"
 	>
 		<li><time datetime={date}>{dateFormat.format(new Date(date))}</time></li>
 		{#if zone}<li>Zone {zone}</li>{/if}
@@ -55,7 +56,7 @@
 		<form method="POST" action={resolve('/(app)/logout')} bind:this={signOutForm} hidden></form>
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
-				class="flex min-h-11 min-w-11 items-center justify-end gap-1 rounded-md text-sm font-bold focus-visible:outline-3 focus-visible:outline-ring"
+				class="flex min-h-11 min-w-11 shrink-0 items-center justify-end gap-1 rounded-md text-sm font-bold focus-visible:outline-3 focus-visible:outline-ring"
 			>
 				<span class="max-w-24 truncate md:max-w-48">{user.name}</span>
 				<ChevronDownIcon class="size-4 shrink-0" strokeWidth={3} aria-hidden="true" />

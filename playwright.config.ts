@@ -4,6 +4,7 @@ import { ownerSession } from './e2e/helpers';
 
 const origin = 'http://localhost:4173';
 const freshOrigin = 'http://localhost:4175';
+const acceptanceOrigin = 'http://localhost:4176';
 
 // The Open-Meteo stub answers place searches and forecasts, so no test reaches the internet.
 const appEnv = (databaseUrl: string, appOrigin: string) => ({
@@ -12,6 +13,20 @@ const appEnv = (databaseUrl: string, appOrigin: string) => ({
 	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search',
 	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast'
 });
+
+/** Another install from the same build: its own port and database. */
+const ownInstall = (databaseUrl: string, appOrigin: string) => {
+	const { port } = new URL(appOrigin);
+	return {
+		use: { baseURL: appOrigin },
+		webServer: {
+			// Vite refuses a second preview of one project unless told that it is meant.
+			command: `pnpm run preview --port ${port} --strictPort --bypass-lock`,
+			port: Number(port),
+			env: appEnv(databaseUrl, appOrigin)
+		}
+	};
+};
 
 export default defineConfig({
 	testDir: 'e2e',
@@ -39,7 +54,7 @@ export default defineConfig({
 			// Starts signed in as the owner. A spec that signs out needs a session of its own (`signIn`).
 			// The yard is shared: no spec here may change it.
 			name: 'app',
-			testIgnore: ['setup.spec.ts', 'yard.spec.ts'],
+			testIgnore: ['setup.spec.ts', 'yard.spec.ts', 'acceptance.spec.ts'],
 			dependencies: ['setup'],
 			use: { storageState: ownerSession }
 		},
@@ -48,13 +63,14 @@ export default defineConfig({
 			name: 'fresh-install',
 			testMatch: 'yard.spec.ts',
 			dependencies: ['setup'], // Whose server does the build that this one serves.
-			use: { baseURL: freshOrigin },
-			webServer: {
-				// Vite refuses a second preview of one project unless told that it is meant.
-				command: 'pnpm run preview --port 4175 --strictPort --bypass-lock',
-				port: 4175,
-				env: appEnv(databaseUrls.fresh, freshOrigin)
-			}
+			...ownInstall(databaseUrls.fresh, freshOrigin)
+		},
+		{
+			// The foundation's definition of done in one flow, from an install with nothing in it.
+			name: 'acceptance',
+			testMatch: 'acceptance.spec.ts',
+			dependencies: ['setup'],
+			...ownInstall(databaseUrls.acceptance, acceptanceOrigin)
 		}
 	]
 });

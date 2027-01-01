@@ -8,7 +8,9 @@ export const databaseNames = {
 	/** The install that most specs share. Its yard is set up before any of them reads it. */
 	shared: 'home_turf_e2e',
 	/** An install with no yard until `yard.spec.ts`, its only user, sets one up. */
-	fresh: 'home_turf_e2e_fresh'
+	fresh: 'home_turf_e2e_fresh',
+	/** A third install, which `acceptance.spec.ts` takes from nothing to a finished task. */
+	acceptance: 'home_turf_e2e_acceptance'
 };
 
 function urlOf(name: string) {
@@ -19,5 +21,6 @@ function urlOf(name: string) {
 
 export const databaseUrls = {
 	shared: urlOf(databaseNames.shared),
-	fresh: urlOf(databaseNames.fresh)
+	fresh: urlOf(databaseNames.fresh),
+	acceptance: urlOf(databaseNames.acceptance)
 };

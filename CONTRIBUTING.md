@@ -10,14 +10,14 @@ Follow [Developing](README.md#developing) in the README.
 
 Run these from the repo root, inside the dev environment.
 
-| Command                 | What it runs                                  |
-| ----------------------- | --------------------------------------------- |
-| `tests`                 | Unit, integration and end-to-end tests        |
-| `pnpm test:unit`        | Unit tests                                    |
-| `pnpm test:integration` | Integration tests (needs Postgres running)    |
-| `pnpm test:e2e`         | End-to-end tests (downloads Chromium once)    |
-| `pnpm check`            | Type-check                                    |
-| `pnpm lint`             | Formatting and lint, also run before a commit |
+| Command                 | What it runs                                                       |
+| ----------------------- | ------------------------------------------------------------------ |
+| `tests`                 | Unit, integration and end-to-end tests (needs Postgres running)    |
+| `pnpm test:unit`        | Unit tests                                                         |
+| `pnpm test:integration` | Integration tests (needs Postgres running)                         |
+| `pnpm test:e2e`         | End-to-end tests (needs Postgres running; downloads Chromium once) |
+| `pnpm check`            | Type-check                                                         |
+| `pnpm lint`             | Formatting and lint, also run before a commit                      |
 
 `devenv up -d postgres` starts Postgres on its own, and `devenv processes down` stops it.
 
