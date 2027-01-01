@@ -479,6 +479,17 @@ its own design.
   the entry's sources. The reply includes suggested tasks the user can
   accept, edit or discard. Accepted tasks are marked as AI-suggested.
 - The model is a setting, defaulting to Claude Opus 5.6.
+- Added on 2027-01-01, from the Lawn design conversation: the owner wants
+  to link or add their own model in Settings and send to it directly, with a
+  chat inside the app. A chat can be started from the lawn program screen
+  with the current plan in front of the model, to ask things such as "my
+  soil test said I need more X; will the current plan help, and what else
+  should be added?" Soil test results can be entered in the app. The app
+  gives the model what it needs going in: lawn areas, common products, soil
+  test results and the plan. The model helps check things over or create a
+  plan, and an MCP server lets it do things in the app. Until then Lawn has
+  "Copy the plan", which produces the text such a chat would start from. See
+  section 17 of `2027-01-01-home-turf-lawn-design.md`.
 
 **Home Assistant**
 
