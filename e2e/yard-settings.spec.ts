@@ -147,3 +147,40 @@ test('the calendar works from the keyboard, names no year, and has 29 February',
 	await expect(trigger).toHaveAccessibleName('Average last spring frost February 29');
 	await expect(trigger).toBeFocused();
 });
+
+test('the owner sets an Agromonitoring key, which is never shown again', async ({ page }) => {
+	const key = 'stub-key-0f3a9c';
+	await page.goto('/settings/yard');
+	await page.waitForLoadState('networkidle');
+	const field = page.getByLabel('Agromonitoring key');
+	await expect(field).toHaveAccessibleDescription(/With a key, soil temperature comes from/);
+	const set = page.getByText('A key is set.');
+	await expect(set).toHaveCount(0);
+
+	const save = page.getByRole('button', { name: 'Save key' });
+	await save.click();
+	await expect(field).toHaveAccessibleDescription(/Type the key first\./);
+
+	await field.fill(key);
+	await save.click();
+	await expect(set).toBeVisible();
+	await expect(field).toHaveValue('');
+	expect(await page.content()).not.toContain(key);
+	// Nor is it in the page as the server sends it, or in the data behind it.
+	await page.reload();
+	await expect(set).toBeVisible();
+	for (const path of ['/settings/yard', '/settings/yard/__data.json']) {
+		expect(await (await page.request.get(path)).text(), path).not.toContain(key);
+	}
+
+	await page.setViewportSize({ width: 375, height: 812 });
+	const remove = page.getByText('Remove the key', { exact: true });
+	for (const control of [field, save, remove]) {
+		expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	}
+	await remove.click();
+	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+	expect(results.violations).toEqual([]);
+	await page.getByRole('button', { name: 'Yes, remove the key' }).click();
+	await expect(set).toHaveCount(0);
+});

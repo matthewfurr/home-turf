@@ -73,7 +73,8 @@ describe('soil temperature', () => {
 			date: '2027-03-14',
 			meanC: 12,
 			minC: 12,
-			maxC: 12
+			maxC: 12,
+			source: 'open-meteo'
 		});
 		const [row] = await t.db.select().from(soilReading).limit(1);
 		expect(row).toMatchObject({ depthCm: SOIL_DEPTH_CM, source: 'open-meteo', fetchedAt: later });

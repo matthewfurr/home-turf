@@ -6,13 +6,14 @@ const origin = 'http://localhost:4173';
 const freshOrigin = 'http://localhost:4175';
 const acceptanceOrigin = 'http://localhost:4176';
 
-// The Open-Meteo stub answers place searches and forecasts, so no test reaches the internet.
+// The stub answers for Open-Meteo and Agromonitoring, so no test reaches the internet.
 const appEnv = (databaseUrl: string, appOrigin: string) => ({
 	DATABASE_URL: databaseUrl,
 	ORIGIN: appOrigin,
 	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search',
 	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast',
-	HOME_TURF_HISTORY_URL: 'http://127.0.0.1:4174/v1/history'
+	HOME_TURF_HISTORY_URL: 'http://127.0.0.1:4174/v1/history',
+	HOME_TURF_AGRO_URL: 'http://127.0.0.1:4174/agro/1.0'
 });
 
 /** Another install from the same build: its own port and database. */

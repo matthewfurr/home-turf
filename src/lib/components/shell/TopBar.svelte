@@ -8,8 +8,8 @@
 		date: PlainDate;
 		/** USDA hardiness zone, such as '8a'. */
 		zone?: string;
-		/** The latest soil temperature, already formatted, and the day it is for. */
-		soil?: { temperature: string; date: PlainDate };
+		/** The latest soil temperature, already formatted, the day it is for and who gave it. */
+		soil?: { temperature: string; date: PlainDate; source: 'open-meteo' | 'agromonitoring' };
 		user?: { name: string };
 	};
 
@@ -43,18 +43,22 @@
 		{#if zone}<li>Zone {zone}</li>{/if}
 		{#if soil}
 			<li>Soil {soil.temperature}, {formatDate(soil.date, date)}</li>
-			<li>
-				<!-- Open-Meteo's licence asks for this link wherever its data is shown. On a phone the area
-				     to tap reaches up over the lines above, which do nothing when tapped. -->
-				<a
-					href="https://open-meteo.com/"
-					target="_blank"
-					rel="noopener noreferrer"
-					class="relative rounded-sm underline underline-offset-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:-bottom-1 max-md:after:h-11"
-				>
-					<span class="sr-only">Weather data by </span>Open-Meteo.com
-				</a>
-			</li>
+			{#if soil.source === 'open-meteo'}
+				<li>
+					<!-- Open-Meteo's licence asks for this link wherever its data is shown. On a phone the area
+					     to tap reaches up over the lines above, which do nothing when tapped. -->
+					<a
+						href="https://open-meteo.com/"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="relative rounded-sm underline underline-offset-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:-bottom-1 max-md:after:h-11"
+					>
+						<span class="sr-only">Weather data by </span>Open-Meteo.com
+					</a>
+				</li>
+			{:else}
+				<li>Agromonitoring</li>
+			{/if}
 		{/if}
 	</ul>
 	{#if user}

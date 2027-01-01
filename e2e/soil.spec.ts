@@ -51,6 +51,21 @@ for (const daysAgo of [0, 3]) {
 
 const credit = { name: 'Weather data by Open-Meteo.com' };
 
+test('a reading from Agromonitoring names it, and does not credit Open-Meteo', async ({ page }) => {
+	const banner = page.getByRole('banner');
+	// Tried again, since removing a key in the yard settings spec, which runs alongside, drops every
+	// reading of this kind.
+	await expect(async () => {
+		await readingFrom(0);
+		await sql`update soil_reading set source = 'agromonitoring', depth_cm = 10`;
+		await page.goto('/week');
+		await expect(banner.getByText('Agromonitoring', { exact: true })).toBeVisible({
+			timeout: 1000
+		});
+	}).toPass();
+	await expect(banner.getByRole('link', credit)).toHaveCount(0);
+});
+
 async function expectCredit(link: Locator) {
 	await expect(link).toHaveAttribute('href', 'https://open-meteo.com/');
 	await expect(link).toHaveAttribute('target', '_blank');

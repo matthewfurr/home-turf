@@ -1,17 +1,20 @@
 import { PgBoss } from 'pg-boss';
 import { AppError, type Ctx } from '../context';
 import type { Db } from '../db/index';
+import { sampleAgroSoil } from '../services/agromonitoring';
 import { ensureYardEvents } from '../services/events';
 import { backfillSoilHistory, refreshWeather } from '../services/soil';
 import { yardToday } from '../services/yard';
 import { onYardMoved } from '../services/yard-moved';
 
 const daily = 'daily';
+const soilSample = 'soil-sample';
 
 /**
  * The day's housekeeping: this year's and next year's frost events, then the soil temperature and
- * rainfall, then the past years of soil temperature if they are not in yet. The weather service
- * being away is logged and left for the next day. Without a yard there is nothing to do.
+ * rainfall, then the past years of soil temperature if they are not in yet, then an Agromonitoring
+ * sample if there is a key. A service that is away, or will not take the key, is logged and left for
+ * the next time. Without a yard there is nothing to do.
  */
 export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> {
 	const year = Number((await yardToday(ctx)).slice(0, 4));
@@ -21,21 +24,25 @@ export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> 
 	await unlessAway('Past soil temperature was not fetched:', () =>
 		backfillSoilHistory(ctx, fetchFn)
 	);
+	await unlessAway('The Agromonitoring sample was not taken:', () => sampleAgroSoil(ctx, fetchFn));
 }
 
-/** Runs a fetch, and only logs it if the service it asks is away. */
+/** Runs a fetch, and only logs it if the service it asks is away or refuses the key. */
 async function unlessAway(message: string, fetching: () => Promise<unknown>): Promise<void> {
 	try {
 		await fetching();
 	} catch (error) {
-		if (!(error instanceof AppError && error.code === 'unavailable')) throw error;
+		const expected =
+			error instanceof AppError && ['unavailable', 'unauthorized'].includes(error.code);
+		if (!expected) throw error;
 		console.error(message, error.message);
 	}
 }
 
 /**
  * Starts the background jobs: `runDaily` at 11:15 UTC every day, once now, and again when the yard
- * moves. By 11:15 UTC the day has changed everywhere from UTC-11 eastward, so yesterday's reading is
+ * moves. `sampleAgroSoil` also runs at 05:15 and 17:15 UTC, for the two values a day Agromonitoring
+ * gives. By 11:15 UTC the day has changed everywhere from UTC-11 eastward, so yesterday's reading is
  * in by morning. Returns as soon as they are set up, without waiting for a run.
  */
 export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
@@ -61,6 +68,16 @@ export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 			}
 		});
 		await boss.schedule(daily, '15 11 * * *', null, { tz: 'UTC' });
+		await boss.createQueue(soilSample, { policy: 'singleton', retryLimit: 3, retryDelay: 60 });
+		await boss.work(soilSample, async () => {
+			try {
+				await sampleAgroSoil({ db, actor: { type: 'system' }, now: new Date() });
+			} catch (error) {
+				console.error('The soil sample job failed:', error);
+				throw error;
+			}
+		});
+		await boss.schedule(soilSample, '15 5,17 * * *', null, { tz: 'UTC' });
 		// So that a new yard, or a moved one, does not wait for the next morning. Registered before
 		// the first run is sent, so a yard saved while starting is seen by one or the other.
 		onYardMoved(() => boss.send(daily));

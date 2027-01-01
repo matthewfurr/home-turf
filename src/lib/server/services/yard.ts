@@ -1,6 +1,6 @@
 import { yardInput, type Yard, type YardInput } from '#lib/schemas/yard.ts';
 import type { Ctx } from '../context';
-import { agroSample, rainReading, soilReading, yard } from '../db/schema';
+import { agromonitoring, agroSample, rainReading, soilReading, yard } from '../db/schema';
 import { checkInput } from '../forms';
 import { ensureYardEvents } from './events';
 import { yardMoved } from './yard-moved';
@@ -24,6 +24,8 @@ export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 			await tx.delete(soilReading);
 			await tx.delete(rainReading);
 			await tx.delete(agroSample);
+			// The shape registered there is of the old place.
+			await tx.update(agromonitoring).set({ polygonId: null });
 		}
 		const [row] = await tx
 			.insert(yard)

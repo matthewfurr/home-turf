@@ -36,3 +36,25 @@ export const weatherStub = (opts?: { soilC?: number; rainMm?: number }) =>
 
 export const weatherDown = () =>
 	vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));
+
+/**
+ * Agromonitoring, which registers any square as `polygonId` and reads `t10C` there at `at`, or
+ * answers everything with `status`.
+ */
+export const agroStub = ({
+	t10C = 12,
+	at = new Date('2027-03-15T12:00:00Z'),
+	polygonId = 'polygon-1',
+	status = 200
+}: { t10C?: number; at?: Date; polygonId?: string; status?: number } = {}) =>
+	vi.fn<typeof fetch>((input) => {
+		if (status !== 200) return Promise.resolve(new Response('no', { status }));
+		const { pathname } = new URL(input as URL);
+		return Promise.resolve(
+			Response.json(
+				pathname.endsWith('/polygons')
+					? { id: polygonId }
+					: { dt: at.getTime() / 1000, t10: t10C + 273.15, moisture: 0.2, t0: 280 }
+			)
+		);
+	});

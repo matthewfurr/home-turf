@@ -3,12 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../context';
-import { event, yard as yardTable } from '../db/schema';
+import { agroSample, event, yard as yardTable } from '../db/schema';
+import { saveAgroKey } from '../services/agromonitoring';
 import { listEvents } from '../services/events';
 import { latestSoil } from '../services/soil';
 import { saveYard } from '../services/yard';
 import { setupTestDb } from '../testing/db';
-import { forecast, weatherDown, weatherStub } from '../testing/soil';
+import { agroStub, forecast, weatherDown, weatherStub } from '../testing/soil';
 import { runDaily, startJobs } from './index';
 
 const yard = {
@@ -66,6 +67,31 @@ describe('runDaily', () => {
 		expect((await latestSoil(t.ctx()))?.date).toBe('2027-03-14');
 	});
 
+	it('takes one Agromonitoring sample when a key is set, and a refused key fails nothing', async () => {
+		await saveAgroKey(t.ctx(), 'k');
+		try {
+			const weather = weatherStub();
+			const agro = agroStub();
+			const both = vi.fn<typeof fetch>((input, init) =>
+				(new URL(input as URL).pathname.startsWith('/agro/') ? agro : weather)(input, init)
+			);
+			await runDaily(t.ctx(system), both);
+			expect(agro).toHaveBeenCalledTimes(2); // The polygon, then the soil.
+			expect(await t.db.$count(agroSample)).toBe(1);
+
+			const refused = agroStub({ status: 401 });
+			await runDaily(t.ctx(system), (input, init) =>
+				(new URL(input as URL).pathname.startsWith('/agro/') ? refused : weather)(input, init)
+			);
+			expect(console.error).toHaveBeenCalledWith(
+				'The Agromonitoring sample was not taken:',
+				'Agromonitoring did not accept the key.'
+			);
+		} finally {
+			await saveAgroKey(t.ctx(), null);
+		}
+	});
+
 	it('fails on anything but the soil service being away, so the job is tried again', async () => {
 		await t.db.execute(sql`alter table soil_reading rename to soil_reading_away`);
 		try {
@@ -115,8 +141,13 @@ describe('startJobs', () => {
 		await t.db.delete(event);
 		const jobs = await startJobs(t.db);
 		try {
-			const schedules = await t.db.execute(sql`select name, cron, timezone from pgboss.schedule`);
-			expect([...schedules]).toEqual([{ name: 'daily', cron: '15 11 * * *', timezone: 'UTC' }]);
+			const schedules = await t.db.execute(
+				sql`select name, cron, timezone from pgboss.schedule order by name`
+			);
+			expect([...schedules]).toEqual([
+				{ name: 'daily', cron: '15 11 * * *', timezone: 'UTC' },
+				{ name: 'soil-sample', cron: '15 5,17 * * *', timezone: 'UTC' }
+			]);
 			const [queue] = await t.db.execute(
 				sql`select policy, retry_limit from pgboss.queue where name = 'daily'`
 			);

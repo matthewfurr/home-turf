@@ -1,5 +1,5 @@
-// Stands in for Open-Meteo's place search, forecast and archive, so the end-to-end tests never
-// reach the internet. A search for "unavailable" fails, as the real service would if it were down.
+// Stands in for Open-Meteo's place search, forecast and archive, and for Agromonitoring's polygons
+// and soil, so the end-to-end tests never reach the internet. A search for "unavailable" fails, as the real service would if it were down.
 import { createServer } from 'node:http';
 
 const columbia = {
@@ -32,6 +32,12 @@ createServer((request, response) => {
 		response.writeHead(200, { 'content-type': 'application/json' });
 		// The archive is asked for past years, of which the stub has nothing.
 		response.end(JSON.stringify(pathname === '/v1/history' ? noDays : forecast()));
+		return;
+	}
+	if (pathname === '/agro/1.0/polygons' || pathname === '/agro/1.0/soil') {
+		response.writeHead(200, { 'content-type': 'application/json' });
+		const soil = { dt: Math.floor(Date.now() / 1000), t10: 288.15, moisture: 0.2, t0: 290 };
+		response.end(JSON.stringify(pathname.endsWith('polygons') ? { id: 'stub-polygon' } : soil));
 		return;
 	}
 	const name = searchParams.get('name');

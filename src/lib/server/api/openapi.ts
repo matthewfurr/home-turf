@@ -173,12 +173,17 @@ const soilDays: JsonSchema = {
 	description: 'Soil temperature by day, in degrees Celsius, the earliest first.',
 	items: {
 		type: 'object',
-		required: ['date', 'meanC', 'minC', 'maxC'],
+		required: ['date', 'meanC', 'minC', 'maxC', 'source'],
 		properties: {
 			date: { type: 'string', format: 'date' },
 			meanC: celsius,
 			minC: celsius,
-			maxC: celsius
+			maxC: celsius,
+			source: {
+				type: 'string',
+				enum: ['open-meteo', 'agromonitoring'],
+				description: 'Which service the figure for the day came from.'
+			}
 		}
 	}
 };

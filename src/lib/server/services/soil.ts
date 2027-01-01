@@ -9,19 +9,24 @@ import { fetchSoilHistory, fetchWeather, type SoilDay } from '../soil/open-meteo
 import { latestRainDate, storeRain } from './rain';
 import { getYard, lockYard, samePlace, yardToday } from './yard-read';
 
+/** The depth of Open-Meteo's readings. */
 export const SOIL_DEPTH_CM = 6;
+
+export type SoilReading = SoilDay & { source: (typeof soilReading.$inferSelect)['source'] };
 
 const soilDay = {
 	date: soilReading.date,
 	meanC: soilReading.meanC,
 	minC: soilReading.minC,
-	maxC: soilReading.maxC
+	maxC: soilReading.maxC,
+	source: soilReading.source
 };
 
-const atSoilDepth = and(
-	eq(soilReading.depthCm, SOIL_DEPTH_CM),
-	eq(soilReading.source, 'open-meteo')
-);
+// A day can have a reading from each source, and Agromonitoring's is then the one used. It is also
+// the first of the two by name, which is what this order goes by.
+const preferred = asc(soilReading.source);
+
+const fromOpenMeteo = eq(soilReading.source, 'open-meteo');
 
 /**
  * Fetches the soil temperature and rainfall of the days before today and stores them, replacing what
@@ -67,7 +72,7 @@ export async function backfillSoilHistory(ctx: Ctx, fetchFn?: typeof fetch): Pro
 
 	const old = await ctx.db.$count(
 		soilReading,
-		and(atSoilDepth, lt(soilReading.date, addDays(today, -400)))
+		and(fromOpenMeteo, lt(soilReading.date, addDays(today, -400)))
 	);
 	if (old) return 0;
 
@@ -88,7 +93,7 @@ export async function backfillSoilHistory(ctx: Ctx, fetchFn?: typeof fetch): Pro
  * takes long enough for that to happen, and the old place's readings would then outlast the ones
  * dropped by the move. Says whether it wrote.
  */
-async function writeFor(
+export async function writeFor(
 	ctx: Ctx,
 	place: Yard,
 	write: (inTx: Ctx) => Promise<void>
@@ -102,15 +107,21 @@ async function writeFor(
 	});
 }
 
-async function storeSoil(ctx: Ctx, days: SoilDay[]): Promise<void> {
+/** Stores a reading for each day, replacing what that source had for it at that depth. */
+export async function storeSoil(
+	ctx: Ctx,
+	days: SoilDay[],
+	depthCm: number = SOIL_DEPTH_CM,
+	source: SoilReading['source'] = 'open-meteo'
+): Promise<void> {
 	if (!days.length) return;
 	await ctx.db
 		.insert(soilReading)
 		.values(
 			days.map((day) => ({
 				...day,
-				depthCm: SOIL_DEPTH_CM,
-				source: 'open-meteo' as const,
+				depthCm,
+				source,
 				fetchedAt: ctx.now
 			}))
 		)
@@ -126,27 +137,26 @@ async function storeSoil(ctx: Ctx, days: SoilDay[]): Promise<void> {
 }
 
 /** The newest day there is a reading for. */
-export async function latestSoil(ctx: Ctx): Promise<SoilDay | null> {
+export async function latestSoil(ctx: Ctx): Promise<SoilReading | null> {
 	const [row] = await ctx.db
 		.select(soilDay)
 		.from(soilReading)
-		.where(atSoilDepth)
-		.orderBy(desc(soilReading.date))
+		.orderBy(desc(soilReading.date), preferred)
 		.limit(1);
 	return row ?? null;
 }
 
-/** The readings from one day to another, both included, the earliest first. */
+/** One reading a day from one day to another, both included, the earliest first. */
 export async function listSoil(
 	ctx: Ctx,
 	range: { from: PlainDate; to: PlainDate; limit?: number; offset?: number }
-): Promise<SoilDay[]> {
+): Promise<SoilReading[]> {
 	const { from, to, limit, offset } = checkInput(soilRange, range);
 	return ctx.db
-		.select(soilDay)
+		.selectDistinctOn([soilReading.date], soilDay)
 		.from(soilReading)
-		.where(and(atSoilDepth, gte(soilReading.date, from), lte(soilReading.date, to)))
-		.orderBy(asc(soilReading.date))
+		.where(and(gte(soilReading.date, from), lte(soilReading.date, to)))
+		.orderBy(asc(soilReading.date), preferred)
 		.limit(limit ?? Number.MAX_SAFE_INTEGER)
 		.offset(offset ?? 0);
 }
