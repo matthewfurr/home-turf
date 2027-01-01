@@ -1,11 +1,12 @@
-import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
 import { soilRange } from '../../schemas/soil';
-import type { PlainDate } from '../../dates';
+import { addDays, type PlainDate } from '../../dates';
 import type { Ctx } from '../context';
-import { soilReading } from '../db/schema';
+import { rainReading, soilReading } from '../db/schema';
 import { checkInput } from '../forms';
-import { fetchWeather, type SoilDay } from '../soil/open-meteo';
-import { getYard, yardToday } from './yard';
+import { fetchSoilHistory, fetchWeather, type SoilDay } from '../soil/open-meteo';
+import { storeRain } from './rain';
+import { getYard, yardToday } from './yard-read';
 
 export const SOIL_DEPTH_CM = 6;
 
@@ -22,20 +23,63 @@ const atSoilDepth = and(
 );
 
 /**
- * Fetches the past week's soil temperature for the yard and stores it, replacing what it had for
- * those days. Returns how many days it stored: none without a yard.
+ * Fetches the soil temperature and rainfall of the days before today and stores them, replacing what
+ * it had for those days. Rainfall is summed over months, so the first fetch goes back 92 days and
+ * later ones a week. The forecast is returned and not stored, since it is out of date by the next
+ * day. Null without a yard.
  */
-export async function refreshSoil(ctx: Ctx, fetchFn?: typeof fetch): Promise<number> {
+export async function refreshWeather(
+	ctx: Ctx,
+	fetchFn?: typeof fetch
+): Promise<{ soilForecast: SoilDay[] } | null> {
+	const profile = await getYard(ctx);
+	if (!profile) return null;
+	const { latitude, longitude, timeZone } = profile;
+	const today = await yardToday(ctx, profile);
+	const pastDays = (await ctx.db.$count(rainReading)) ? 7 : 92;
+
+	const { soil, soilForecast, rain } = await fetchWeather(
+		{ latitude, longitude, timeZone, today, pastDays },
+		fetchFn
+	);
+	await storeSoil(ctx, soil);
+	await storeRain(ctx, rain);
+	return { soilForecast };
+}
+
+/**
+ * Fetches soil temperature for the five full calendar years before this one, one request a year, so
+ * that there are past years to compare with. It does nothing once a reading more than 400 days old
+ * is stored. The years are stored together at the end: if one of them fails nothing is kept, since
+ * a part of them would pass for the whole and the rest would never be asked for again. Returns how
+ * many days it stored: none without a yard.
+ */
+export async function backfillSoilHistory(ctx: Ctx, fetchFn?: typeof fetch): Promise<number> {
 	const profile = await getYard(ctx);
 	if (!profile) return 0;
 	const { latitude, longitude, timeZone } = profile;
 	const today = await yardToday(ctx, profile);
 
-	const { soil: days } = await fetchWeather(
-		{ latitude, longitude, timeZone, today, pastDays: 7 },
-		fetchFn
+	const old = await ctx.db.$count(
+		soilReading,
+		and(atSoilDepth, lt(soilReading.date, addDays(today, -400)))
 	);
-	if (!days.length) return 0;
+	if (old) return 0;
+
+	const thisYear = Number(today.slice(0, 4));
+	// By date, since one insert cannot write the same day twice.
+	const days = new Map<PlainDate, SoilDay>();
+	for (let year = thisYear - 5; year < thisYear; year++) {
+		const range = { from: `${year}-01-01`, to: `${year}-12-31` };
+		const got = await fetchSoilHistory({ latitude, longitude, timeZone, ...range }, fetchFn);
+		for (const day of got) days.set(day.date, day);
+	}
+	await storeSoil(ctx, [...days.values()]);
+	return days.size;
+}
+
+async function storeSoil(ctx: Ctx, days: SoilDay[]): Promise<void> {
+	if (!days.length) return;
 	await ctx.db
 		.insert(soilReading)
 		.values(
@@ -55,7 +99,6 @@ export async function refreshSoil(ctx: Ctx, fetchFn?: typeof fetch): Promise<num
 				fetchedAt: sql`excluded.fetched_at`
 			}
 		});
-	return days.length;
 }
 
 /** The newest day there is a reading for. */

@@ -10,6 +10,7 @@ import {
 	unconfirmation
 } from '../../schemas/events';
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../schemas/page';
+import { rainListQuery } from '../../schemas/rain';
 import { soilListQuery } from '../../schemas/soil';
 import {
 	completion,
@@ -44,7 +45,7 @@ without one; otherwise it is refused with a plain-text 403 before it is read.
 
 An address with a trailing slash is answered with a 308 to the one without.
 
-Dates are YYYY-MM-DD in the yard's time zone. Temperatures are in degrees Celsius.
+Dates are YYYY-MM-DD in the yard's time zone. Temperatures are in degrees Celsius, and rainfall in millimeters.
 
 A success is { "data": ... } and a failure { "error": { "code", "message", "fields"? } }.
 Each key may make ${API_KEY_REQUESTS_PER_MINUTE} requests a minute.`;
@@ -182,6 +183,19 @@ const soilDays: JsonSchema = {
 	}
 };
 
+const rainDays: JsonSchema = {
+	type: 'array',
+	description: 'Rainfall by day, in millimeters, the earliest first.',
+	items: {
+		type: 'object',
+		required: ['date', 'totalMm'],
+		properties: {
+			date: { type: 'string', format: 'date' },
+			totalMm: { type: 'number', description: 'In millimeters.' }
+		}
+	}
+};
+
 export function openapiDocument() {
 	const paths: Record<string, Record<string, Operation>> = {
 		'/api/v1/yard': {
@@ -244,6 +258,9 @@ export function openapiDocument() {
 				query: soilListQuery,
 				data: soilDays
 			})
+		},
+		'/api/v1/rain-readings': {
+			get: operation('Rainfall, in millimeters.', { query: rainListQuery, data: rainDays })
 		},
 		'/api/v1/openapi.json': {
 			get: {

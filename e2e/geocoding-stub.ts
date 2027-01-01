@@ -24,11 +24,14 @@ function forecast() {
 	};
 }
 
+const noDays = { hourly: { time: [], soil_temperature_6cm: [] } };
+
 createServer((request, response) => {
 	const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
 	if (pathname === '/v1/forecast' || pathname === '/v1/history') {
 		response.writeHead(200, { 'content-type': 'application/json' });
-		response.end(JSON.stringify(forecast()));
+		// The archive is asked for past years, of which the stub has nothing.
+		response.end(JSON.stringify(pathname === '/v1/history' ? noDays : forecast()));
 		return;
 	}
 	const name = searchParams.get('name');

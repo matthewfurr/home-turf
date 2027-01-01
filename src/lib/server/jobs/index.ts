@@ -2,26 +2,34 @@ import { PgBoss } from 'pg-boss';
 import { AppError, type Ctx } from '../context';
 import type { Db } from '../db/index';
 import { ensureYardEvents } from '../services/events';
-import { refreshSoil } from '../services/soil';
+import { backfillSoilHistory, refreshWeather } from '../services/soil';
 import { yardToday } from '../services/yard';
 import { onYardMoved } from '../services/yard-moved';
 
 const daily = 'daily';
 
 /**
- * The day's housekeeping: this year's and next year's frost events, then the soil temperature. The
- * weather service being away is logged and left for the next day. Without a yard there is nothing
- * to do.
+ * The day's housekeeping: this year's and next year's frost events, then the soil temperature and
+ * rainfall, then the past years of soil temperature if they are not in yet. The weather service
+ * being away is logged and left for the next day. Without a yard there is nothing to do.
  */
 export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> {
 	const year = Number((await yardToday(ctx)).slice(0, 4));
 	await ensureYardEvents(ctx, year);
 	await ensureYardEvents(ctx, year + 1);
+	await unlessAway('Soil temperature was not refreshed:', () => refreshWeather(ctx, fetchFn));
+	await unlessAway('Past soil temperature was not fetched:', () =>
+		backfillSoilHistory(ctx, fetchFn)
+	);
+}
+
+/** Runs a fetch, and only logs it if the service it asks is away. */
+async function unlessAway(message: string, fetching: () => Promise<unknown>): Promise<void> {
 	try {
-		await refreshSoil(ctx, fetchFn);
+		await fetching();
 	} catch (error) {
 		if (!(error instanceof AppError && error.code === 'unavailable')) throw error;
-		console.error('Soil temperature was not refreshed:', error.message);
+		console.error(message, error.message);
 	}
 }
 

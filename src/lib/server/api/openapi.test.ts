@@ -81,6 +81,9 @@ describe('the OpenAPI document', () => {
 		expect(document.info.description).toMatch(/Content-Type: application\/json/);
 		const soil = JSON.stringify(document.paths['/api/v1/soil-readings'].get);
 		expect(soil).toMatch(/degrees Celsius/);
+		expect(document.paths['/api/v1/rain-readings']).toHaveProperty('get');
+		const rain = JSON.stringify(document.paths['/api/v1/rain-readings']?.get);
+		expect(rain).toMatch(/millimeters/);
 		expect(document.components.schemas.Error).toMatchObject({
 			properties: { error: { required: ['code', 'message'] } }
 		});

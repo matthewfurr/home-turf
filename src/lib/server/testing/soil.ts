@@ -13,8 +13,26 @@ export const forecast = ({ soilC = 12, rainMm = 0 }: { soilC?: number; rainMm?: 
 	daily: { time: days, precipitation_sum: days.map(() => rainMm) }
 });
 
+/**
+ * Answers every request with `forecast`, except that an archive request, one with a `start_date`,
+ * gets only the days it asked for, as the real archive would.
+ */
 export const weatherStub = (opts?: { soilC?: number; rainMm?: number }) =>
-	vi.fn<typeof fetch>(() => Promise.resolve(Response.json(forecast(opts))));
+	vi.fn<typeof fetch>((input) => {
+		const { searchParams } = new URL(input as URL);
+		const from = searchParams.get('start_date');
+		const to = searchParams.get('end_date');
+		const answer = forecast(opts);
+		if (from && to) {
+			const { time, soil_temperature_6cm } = answer.hourly;
+			const asked = time.map((at) => at.slice(0, 10) >= from && at.slice(0, 10) <= to);
+			answer.hourly = {
+				time: time.filter((_, i) => asked[i]),
+				soil_temperature_6cm: soil_temperature_6cm.filter((_, i) => asked[i])
+			};
+		}
+		return Promise.resolve(Response.json(answer));
+	});
 
 export const weatherDown = () =>
 	vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));

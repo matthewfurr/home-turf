@@ -54,6 +54,11 @@ describe('runDaily', () => {
 			'Soil temperature was not refreshed:',
 			'Soil temperature is not available right now.'
 		);
+		// The one failure does not keep the other from being tried.
+		expect(console.error).toHaveBeenCalledWith(
+			'Past soil temperature was not fetched:',
+			'Soil temperature is not available right now.'
+		);
 	});
 
 	it('stores soil readings', async () => {
@@ -86,6 +91,7 @@ describe('startJobs', () => {
 		const { port } = server.address() as AddressInfo;
 		vi.stubEnv('DATABASE_URL', t.url);
 		vi.stubEnv('HOME_TURF_FORECAST_URL', `http://127.0.0.1:${port}/v1/forecast`);
+		vi.stubEnv('HOME_TURF_HISTORY_URL', `http://127.0.0.1:${port}/v1/history`);
 	});
 	afterAll(() => {
 		server.close();
@@ -125,7 +131,8 @@ describe('startJobs', () => {
 			await t.db.delete(yardTable);
 			await saveYard(t.ctx(), yard);
 			await completed(2);
-			expect(requests).toBe(1);
+			// The forecast, and the first of the past years.
+			expect(requests).toBe(2);
 		} finally {
 			await jobs.stop();
 		}
