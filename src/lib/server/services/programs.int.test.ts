@@ -167,6 +167,81 @@ describe('steps', () => {
 		]);
 	});
 
+	it('left untitled are numbered by where they are now', async () => {
+		const p = await lawn();
+		const add = () => addStep(t.ctx(), p.id, { trigger: date('03-01') }, registry);
+		const first = await add();
+		const second = await add();
+		const third = await add();
+
+		const moved = await updateStep(t.ctx(), third.id, { position: 1 }, registry);
+		expect(moved.title).toBe('Step 1');
+		const { steps } = await getProgram(t.ctx(), p.id);
+		expect(steps.map((s) => [s.id, s.title])).toEqual([
+			[third.id, 'Step 1'],
+			[first.id, 'Step 2'],
+			[second.id, 'Step 3']
+		]);
+		const [listed] = await listPrograms(t.ctx());
+		expect(listed.steps).toEqual(steps);
+	});
+
+	it('left untitled keep an empty title in the row, whatever else changes', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		await updateStep(t.ctx(), a.id, { title: '' }, registry);
+		const changed = await updateStep(t.ctx(), a.id, { notes: 'Early' }, registry);
+		expect(changed.title).toBe('Step 1');
+		const [row] = await t.db.select().from(programStep).where(eq(programStep.id, a.id));
+		expect(row).toMatchObject({ title: '', notes: 'Early' });
+	});
+
+	it('keep a title they were given through a move', async () => {
+		const p = await lawn();
+		await step(p.id, 'A');
+		const b = await step(p.id, 'Step 9');
+		const moved = await updateStep(t.ctx(), b.id, { position: 1 }, registry);
+		expect(moved.title).toBe('Step 9');
+		expect(await order(p.id)).toEqual([
+			[1, 'Step 9'],
+			[2, 'A']
+		]);
+	});
+
+	it('left untitled are named by their place before the change in a refusal', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const untitled = await addStep(t.ctx(), p.id, { trigger: after(a.id) }, registry);
+		const conflict = {
+			code: 'conflict',
+			message: '“Step 2” counts from this one. Change that first.'
+		};
+		await expect(deleteStep(t.ctx(), a.id)).rejects.toMatchObject(conflict);
+		// Moving A past it would make it the first step.
+		await expect(updateStep(t.ctx(), a.id, { position: 2 }, registry)).rejects.toMatchObject(
+			conflict
+		);
+		const ofA = await item(a.id, 'a');
+		await updateStep(t.ctx(), untitled.id, { trigger: after(a.id, ofA.id) }, registry);
+		await expect(deleteItem(t.ctx(), ofA.id)).rejects.toMatchObject(conflict);
+	});
+
+	it('added at once take a place each', async () => {
+		const p = await lawn();
+		let both!: Promise<Awaited<ReturnType<typeof step>>[]>;
+		// Holding the program until both are under way makes sure that they overlap.
+		await t.db.transaction(async (tx) => {
+			await tx.select().from(program).where(eq(program.id, p.id)).for('update');
+			both = Promise.all([step(p.id, 'A'), step(p.id, 'B')]);
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		});
+
+		expect((await both).map((s) => s.position).sort()).toEqual([1, 2]);
+		const { steps } = await getProgram(t.ctx(), p.id);
+		expect(steps.map((s) => s.position)).toEqual([1, 2]);
+		expect(steps.map((s) => s.title).sort()).toEqual(['A', 'B']);
+	});
+
 	it('are changed only where the patch says', async () => {
 		const p = await lawn();
 		const a = await addStep(
@@ -298,6 +373,21 @@ describe('items', () => {
 		const payload = { label: 'Feed', subjects: ['front'], tags: [], adds: [] };
 		expect(made).toEqual({ id: made.id, stepId: a.id, position: 1, payload });
 		expect((await getProgram(t.ctx(), p.id)).steps[0].items).toEqual([made]);
+	});
+
+	it('take a new payload, read as their module reads it', async () => {
+		const p = await lawn();
+		const a = await step(p.id, 'A');
+		const made = await item(a.id, 'Feed');
+		const changed = await updateItem(
+			t.ctx(),
+			made.id,
+			{ payload: { label: 'Lime', subjects: ['back'] } },
+			registry
+		);
+		const payload = { label: 'Lime', subjects: ['back'], tags: [], adds: [] };
+		expect(changed).toEqual({ ...made, payload });
+		expect((await getProgram(t.ctx(), p.id)).steps[0].items).toEqual([changed]);
 	});
 
 	it('are checked against their module', async () => {

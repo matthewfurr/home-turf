@@ -54,7 +54,17 @@ function moduleFor(registry: ModuleRegistry, id: string): EngineModule {
 	return registry[id];
 }
 
-/** The rows with their steps and items, in order. Removed ones are left out. */
+/** A step left untitled is stored with no title, and named after wherever it now is. */
+function titleOf(step: { title: string; position: number }): string {
+	return step.title || `Step ${step.position}`;
+}
+
+/** A step as callers see it. */
+function named(step: Step): Step {
+	return { ...step, title: titleOf(step) };
+}
+
+/** The rows with their steps and items, in order and as stored. Removed ones are left out. */
 async function withSteps(ctx: Ctx, rows: (typeof program.$inferSelect)[]): Promise<Program[]> {
 	const programIds = rows.map((row) => row.id);
 	const steps = await ctx.db
@@ -91,12 +101,21 @@ async function withSteps(ctx: Ctx, rows: (typeof program.$inferSelect)[]): Promi
 	}));
 }
 
-export async function getProgram(ctx: Ctx, id: string): Promise<Program> {
+/** A program with its titles as stored, which is what a change works from. */
+async function storedProgram(ctx: Ctx, id: string): Promise<Program> {
 	if (!isStorableText(id)) throw programNotFound();
 	const rows = await ctx.db.select().from(program).where(eq(program.id, id));
 	if (!rows.length) throw programNotFound();
 	const [found] = await withSteps(ctx, rows);
 	return found;
+}
+
+function withTitles(found: Program): Program {
+	return { ...found, steps: found.steps.map(named) };
+}
+
+export async function getProgram(ctx: Ctx, id: string): Promise<Program> {
+	return withTitles(await storedProgram(ctx, id));
 }
 
 /** By name. Archived programs are left out. */
@@ -109,7 +128,7 @@ export async function listPrograms(ctx: Ctx, f: { module?: string } = {}): Promi
 			and(isNull(program.archivedAt), module === undefined ? undefined : eq(program.module, module))
 		)
 		.orderBy(asc(program.name), asc(program.id));
-	return withSteps(ctx, rows);
+	return (await withSteps(ctx, rows)).map(withTitles);
 }
 
 /** Brings a program's runs in line with what it now says. Nothing lays runs out yet. */
@@ -156,7 +175,7 @@ function changing<T>(
 			.from(program)
 			.where(eq(program.id, programId))
 			.for('update');
-		const result = await change(inTx, await getProgram(inTx, programId));
+		const result = await change(inTx, await storedProgram(inTx, programId));
 		await afterProgramChanged(inTx, programId);
 		return result;
 	});
@@ -227,10 +246,10 @@ async function renumber(
 	}
 }
 
-type Counting = { id: string; title: string; trigger: Trigger };
+type Counting = { id: string; position: number; title: string; trigger: Trigger };
 
-function countedFrom(title: string): AppError {
-	return new AppError('conflict', `“${title}” counts from this one. Change that first.`);
+function countedFrom(step: Counting): AppError {
+	return new AppError('conflict', `“${titleOf(step)}” counts from this one. Change that first.`);
 }
 
 /**
@@ -238,9 +257,10 @@ function countedFrom(title: string): AppError {
  * in which another no longer comes after the changed one that it counts from.
  */
 function checkOrder(order: (Counting & { items: Item[] })[], changedId: string): void {
-	for (const [index, { id, title, trigger }] of order.entries()) {
+	for (const [index, step] of order.entries()) {
+		const { id, trigger } = step;
 		if (trigger.kind !== 'after') continue;
-		const from = order.slice(0, index).find((step) => step.id === trigger.stepId);
+		const from = order.slice(0, index).find((other) => other.id === trigger.stepId);
 		if (id === changedId) {
 			const field = !from
 				? 'trigger.stepId'
@@ -252,7 +272,8 @@ function checkOrder(order: (Counting & { items: Item[] })[], changedId: string):
 				throw new AppError('invalid', message, { [field]: message });
 			}
 		} else if (!from && trigger.stepId === changedId) {
-			throw countedFrom(title);
+			// Its position is still the one from before the change.
+			throw countedFrom(step);
 		}
 	}
 }
@@ -263,22 +284,21 @@ export async function addStep(
 	input: { title?: string; trigger: Trigger; notes?: string; position?: number },
 	registry: ModuleRegistry = modules
 ): Promise<Step> {
-	const { title, trigger, notes = '', position } = checkInput(stepInput, input);
+	const { title = '', trigger, notes = '', position } = checkInput(stepInput, input);
 	if (!isStorableText(programId)) throw programNotFound();
 
 	return changing(ctx, programId, async (inTx, current) => {
 		moduleFor(registry, current.module);
 		const id = randomUUID();
-		const added = { id, programId, trigger, notes, title: '', position: 0, items: [] };
+		const added = { id, programId, trigger, notes, title, position: 0, items: [] };
 		const order = placed<Step>(current.steps, added, position);
 		added.position = order.indexOf(added) + 1;
-		added.title = title || `Step ${added.position}`;
 		checkOrder(order, id);
 
 		const { items, ...values } = added;
 		await inTx.db.insert(programStep).values(values);
 		await renumber(inTx, programStep, order);
-		return { ...values, items };
+		return named({ ...values, items });
 	});
 }
 
@@ -292,11 +312,15 @@ export async function updateStep(
 
 	return changingStep(ctx, stepId, async (inTx, current, step) => {
 		moduleFor(registry, current.module);
-		const changed = { ...step, trigger: trigger ?? step.trigger, notes: notes ?? step.notes };
+		const changed = {
+			...step,
+			title: title ?? step.title,
+			trigger: trigger ?? step.trigger,
+			notes: notes ?? step.notes
+		};
 		// A step that stays where it is keeps its place in the order.
 		const order = placed(current.steps, changed, position ?? step.position);
 		changed.position = order.indexOf(changed) + 1;
-		if (title !== undefined) changed.title = title || `Step ${changed.position}`;
 		checkOrder(order, stepId);
 
 		await inTx.db
@@ -309,7 +333,7 @@ export async function updateStep(
 			})
 			.where(eq(programStep.id, stepId));
 		await renumber(inTx, programStep, order);
-		return changed;
+		return named(changed);
 	});
 }
 
@@ -318,7 +342,7 @@ export async function deleteStep(ctx: Ctx, stepId: string): Promise<void> {
 		const counting = current.steps.find(
 			(s) => s.trigger.kind === 'after' && s.trigger.stepId === stepId
 		);
-		if (counting) throw countedFrom(counting.title);
+		if (counting) throw countedFrom(counting);
 		await inTx.db.update(programStep).set({ removedAt: ctx.now }).where(eq(programStep.id, stepId));
 		await renumber(
 			inTx,
@@ -381,7 +405,7 @@ export async function deleteItem(ctx: Ctx, itemId: string): Promise<void> {
 		const counting = current.steps.find(
 			(s) => s.trigger.kind === 'after' && s.trigger.itemId === itemId
 		);
-		if (counting) throw countedFrom(counting.title);
+		if (counting) throw countedFrom(counting);
 		await inTx.db.update(programItem).set({ removedAt: ctx.now }).where(eq(programItem.id, itemId));
 		await renumber(
 			inTx,
