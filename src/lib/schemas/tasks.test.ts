@@ -65,5 +65,18 @@ test('neither a form nor an API body can say where a task came from', () => {
 	const body = { title: 'Mow', dueStart: '2027-03-01', dueEnd: '2027-03-01', origin: 'ai' };
 	expect(taskRequest.parse(body)).not.toHaveProperty('origin');
 	// The app's own code still can.
-	expect(taskInput.parse(body)).toMatchObject({ origin: 'ai' });
+	const sourceUrl = 'https://example.com/mowing';
+	expect(taskInput.parse({ ...body, sourceUrl })).toMatchObject({ origin: 'ai', sourceUrl });
+});
+
+test.each(['rule', 'ai'])('a task from %s has to say where the advice comes from', (origin) => {
+	const task = { title: 'Mow', dueStart: '2027-03-01', dueEnd: '2027-03-01', origin };
+	for (const sourceUrl of [undefined, null]) {
+		const refused = taskInput.safeParse({ ...task, sourceUrl });
+		expect(refused.success ? {} : fieldErrors(refused.error)).toEqual({
+			sourceUrl: 'A task made by a rule or the AI needs a link to its source.'
+		});
+	}
+	expect(taskInput.safeParse({ ...task, sourceUrl: 'https://example.com' }).success).toBe(true);
+	expect(taskInput.safeParse({ ...task, origin: 'manual' }).success).toBe(true);
 });

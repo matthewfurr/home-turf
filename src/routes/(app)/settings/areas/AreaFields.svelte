@@ -2,7 +2,7 @@
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
-	import { areaKinds } from '#lib/schemas/areas.ts';
+	import { areaKindLabels, areaKinds, MAX_AREA_NAME } from '#lib/schemas/areas.ts';
 
 	type Props = {
 		/** What the fields start out holding. */
@@ -14,7 +14,6 @@
 	let { values = {}, errors = {} }: Props = $props();
 
 	const id = $props.id();
-	const labels = { lawn: 'Lawn', bed: 'Bed', planting: 'Planting' };
 </script>
 
 <Field.Field data-invalid={errors.name ? true : undefined}>
@@ -24,7 +23,7 @@
 		name="name"
 		value={values.name ?? ''}
 		required
-		maxlength={80}
+		maxlength={MAX_AREA_NAME}
 		aria-invalid={errors.name ? true : undefined}
 		aria-describedby={errors.name ? `${id}-name-error` : undefined}
 	/>
@@ -43,7 +42,7 @@
 		class="h-11 rounded-md border-2 border-input bg-white px-2.5 text-base focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive md:h-9 md:text-sm"
 	>
 		{#each areaKinds as kind (kind)}
-			<option value={kind}>{labels[kind]}</option>
+			<option value={kind}>{areaKindLabels[kind]}</option>
 		{/each}
 	</select>
 	{#if errors.kind}<Field.Error id="{id}-kind-error">{errors.kind}</Field.Error>{/if}

@@ -16,6 +16,12 @@ export type YardInput = {
 	firstFallFrost: string;
 };
 
+/** The USDA's half zones, from the coldest. */
+export const hardinessZones = Array.from({ length: 13 }, (_, i) => [
+	`${i + 1}a`,
+	`${i + 1}b`
+]).flat();
+
 export type Yard = YardInput & { updatedAt: Date };
 
 /** A number, or the text a form submits for one. Left blank it is refused, not read as 0. */
@@ -82,7 +88,7 @@ export const yardInput: z.ZodType<YardInput> = z.object({
 	latitude,
 	longitude,
 	timeZone,
-	hardinessZone: storedText('Choose a zone.').regex(/^(1[0-3]|[1-9])[ab]$/, 'Choose a zone.'),
+	hardinessZone: z.enum(hardinessZones, 'Choose a zone.'),
 	lastSpringFrost: monthDay('Choose the average last spring frost date.'),
 	firstFallFrost: monthDay('Choose the average first fall frost date.')
 });

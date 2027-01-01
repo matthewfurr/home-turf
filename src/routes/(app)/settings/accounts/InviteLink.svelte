@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { INVITE_DAYS } from '#lib/schemas/accounts.ts';
 
 	let { link }: { link: string } = $props();
 
@@ -35,7 +36,7 @@
 		{/if}
 	</div>
 	<p class="mt-2 text-sm text-pretty">
-		Send it to the person you are inviting. It works once, for 7 days, and is not shown again.
+		Send it to the person you are inviting. It works once, for {INVITE_DAYS} days, and is not shown again.
 	</p>
 	<p role="status" class="text-sm">{status}</p>
 </div>

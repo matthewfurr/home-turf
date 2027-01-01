@@ -1,17 +1,12 @@
 import { z } from 'zod';
 import { plainDate } from './dates';
 import { pageQuery, slice } from './page';
-import { text, unstorable, UNSTORABLE_TEXT } from './text';
+import { text, title, unstorable, UNSTORABLE_TEXT } from './text';
 import { webAddress } from './url';
 
 export const taskStatuses = ['todo', 'done', 'skipped'] as const;
 export const taskOrigins = ['manual', 'rule', 'ai'] as const;
 
-const missingTitle = 'Enter a title.';
-const title = text(missingTitle)
-	.trim()
-	.min(1, missingTitle)
-	.max(120, 'Use 120 characters or fewer.');
 const notes = text().trim().max(2000, 'Use 2,000 characters or fewer.');
 // A form's "No area" option sends an empty string.
 const areaId = text()
@@ -71,6 +66,10 @@ export const taskInput = z
 	.object({
 		...requested,
 		origin: z.enum(taskOrigins, 'Choose where this came from.').optional()
+	})
+	.refine(({ origin = 'manual', sourceUrl }) => origin === 'manual' || Boolean(sourceUrl), {
+		path: ['sourceUrl'],
+		message: 'A task made by a rule or the AI needs a link to its source.'
 	})
 	.refine(datesOrAnchor, datesOrAnchorMessage)
 	.refine((input) => !endsBeforeStart(input), { path: ['dueEnd'], message: orderMessage });

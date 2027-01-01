@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
+	import { areaKindLabels } from '#lib/schemas/areas.ts';
 	import AreaFields from './AreaFields.svelte';
 	import type { PageProps } from './$types';
 
@@ -12,8 +13,6 @@
 	// eslint-disable-next-line @typescript-eslint/no-unsafe-call
 	const buttonClass = buttonVariants({ size: 'sm' }) as string;
 	const summaryClass = [buttonClass, 'list-none [&::-webkit-details-marker]:hidden'];
-
-	const kinds = { lawn: 'Lawn', bed: 'Bed', planting: 'Planting' };
 
 	// The add form has no area yet, so its refusals carry an empty id.
 	const addFailed = $derived(form?.id === '' ? form : null);
@@ -33,7 +32,7 @@
 					<li class="py-3">
 						<p class="flex flex-wrap items-center gap-2 font-bold wrap-anywhere">
 							{area.name}
-							<Badge variant="secondary">{kinds[area.kind]}</Badge>
+							<Badge variant="secondary">{areaKindLabels[area.kind]}</Badge>
 						</p>
 						{#if area.notes}
 							<p class="text-sm wrap-anywhere whitespace-pre-line text-ink-soft">{area.notes}</p>

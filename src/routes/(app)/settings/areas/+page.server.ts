@@ -1,25 +1,9 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail } from '@sveltejs/kit';
 import { areaInput } from '#lib/schemas/areas.ts';
-import { AppError, type Ctx } from '#lib/server/context.ts';
-import { db } from '#lib/server/db/index.ts';
 import { parseForm } from '#lib/server/forms.ts';
+import { context, ignoreNotFound, submittedId } from '#lib/server/route-helpers.ts';
 import { archiveArea, createArea, listAreas, updateArea } from '#lib/server/services/areas.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-function context(locals: App.Locals): Ctx {
-	if (!locals.actor) redirect(303, '/login');
-	return { db, actor: locals.actor, now: new Date() };
-}
-
-function submittedId(data: FormData): string {
-	const id = data.get('id');
-	return typeof id === 'string' ? id : '';
-}
-
-/** Another tab may have got there first. The reloaded list then says so by itself. */
-function ignoreNotFound(e: unknown) {
-	if (!(e instanceof AppError && e.code === 'not_found')) throw e;
-}
 
 export const load: PageServerLoad = async ({ locals }) => {
 	return { areas: await listAreas(context(locals)) };

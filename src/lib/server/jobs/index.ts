@@ -26,8 +26,9 @@ export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> 
 }
 
 /**
- * Starts the background jobs: `runDaily` at 05:15 UTC every day, once now, and again when the yard
- * moves. Returns as soon as they are set up, without waiting for a run.
+ * Starts the background jobs: `runDaily` at 11:15 UTC every day, once now, and again when the yard
+ * moves. By 11:15 UTC the day has changed everywhere from UTC-11 eastward, so yesterday's reading is
+ * in by morning. Returns as soon as they are set up, without waiting for a run.
  */
 export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 	// pg-boss keeps a pool of its own, on the database the app uses, in a schema of its own.
@@ -51,7 +52,7 @@ export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 				throw error;
 			}
 		});
-		await boss.schedule(daily, '15 5 * * *', null, { tz: 'UTC' });
+		await boss.schedule(daily, '15 11 * * *', null, { tz: 'UTC' });
 		// So that a new yard, or a moved one, does not wait for the next morning. Registered before
 		// the first run is sent, so a yard saved while starting is seen by one or the other.
 		onYardMoved(() => boss.send(daily));

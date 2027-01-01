@@ -3,8 +3,8 @@ import { confirmation, unconfirmation } from '../schemas/events';
 import { anchorForm, taskForm, taskPatch, taskWindow } from '../schemas/tasks';
 import { eventText } from '../tasks/event-text';
 import { AppError, type Ctx, type ErrorCode } from './context';
-import { db } from './db';
 import { checkInput, parseForm } from './forms';
+import { context, submittedId, typed } from './route-helpers';
 import { confirmEvent, unconfirmEvent, type YardEvent } from './services/events';
 import {
 	completeTask,
@@ -18,23 +18,6 @@ import {
 	type Task
 } from './services/tasks';
 import { yardToday } from './services/yard';
-
-export function context(locals: App.Locals): Ctx {
-	if (!locals.actor) redirect(303, '/login');
-	return { db, actor: locals.actor, now: new Date() };
-}
-
-export function submittedId(data: FormData): string {
-	const id = data.get('id');
-	return typeof id === 'string' ? id : '';
-}
-
-/** What was typed, to fill the form in again. */
-export function typed(data: FormData): Record<string, string> {
-	const values: Record<string, string> = {};
-	for (const [name, value] of data) if (typeof value === 'string') values[name] = value;
-	return values;
-}
 
 const refusalStatus: Partial<Record<ErrorCode, number>> = {
 	invalid: 422,

@@ -13,8 +13,9 @@
 	const buttonClass = buttonVariants({ size: 'sm' }) as string;
 	const summaryClass = [buttonClass, 'list-none [&::-webkit-details-marker]:hidden'];
 
-	// UTC until there is a yard profile to take the time zone from.
-	const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+	const date = $derived(
+		new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: data.timeZone })
+	);
 </script>
 
 <svelte:head><title>Accounts · Home Turf</title></svelte:head>

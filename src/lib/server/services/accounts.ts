@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
-import { newAccountSchema, type NewAccount } from '../../schemas/accounts';
+import { INVITE_DAYS, newAccountSchema, type NewAccount } from '../../schemas/accounts';
 import { isStorableText } from '../../schemas/text';
 import { createAuth } from '../auth/core';
 import { withSignupAllowed } from '../auth/signup-gate';
@@ -9,7 +9,7 @@ import type { Db } from '../db/index';
 import { invite, session, user } from '../db/schema';
 import { fieldErrors } from '../forms';
 
-const INVITE_LIFETIME_MS = 7 * 86_400_000;
+const INVITE_LIFETIME_MS = INVITE_DAYS * 86_400_000;
 
 function parseNewAccount(input: NewAccount): NewAccount {
 	const parsed = newAccountSchema.safeParse(input);

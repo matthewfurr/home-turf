@@ -31,6 +31,17 @@ export async function getArea(ctx: Ctx, id: string): Promise<Area> {
 	return row;
 }
 
+/**
+ * Refuses an area that is not there, or that is archived: only one in use takes anything new.
+ * `field` is where the caller's input names it.
+ */
+export async function checkAreaInUse(ctx: Ctx, id: string, field: string): Promise<void> {
+	const { archivedAt } = await getArea(ctx, id);
+	if (!archivedAt) return;
+	const message = 'That area is archived.';
+	throw new AppError('invalid', message, { [field]: message });
+}
+
 /** By name. Archived areas are left out unless asked for. */
 export async function listAreas(ctx: Ctx, opts?: { includeArchived?: boolean }): Promise<Area[]> {
 	return ctx.db

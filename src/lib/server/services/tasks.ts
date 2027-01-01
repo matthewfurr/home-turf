@@ -5,8 +5,9 @@ import { isStorableText } from '../../schemas/text';
 import { completion, taskFilter, taskInput, taskPatch, taskWindow } from '../../schemas/tasks';
 import { dueWindow, type Anchor } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
-import { area, event, task } from '../db/schema';
+import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
+import { checkAreaInUse } from './areas';
 import { addLogEntry, type LogEntry } from './log';
 import { yardToday } from './yard';
 
@@ -79,19 +80,6 @@ function checkTaskId(id: string): void {
 	if (!isStorableText(id)) throw taskNotFound();
 }
 
-/** Only an area that is in use takes a task. */
-async function checkArea(ctx: Ctx, areaId: string): Promise<void> {
-	const [found] = await ctx.db
-		.select({ archivedAt: area.archivedAt })
-		.from(area)
-		.where(eq(area.id, areaId));
-	if (!found) throw new AppError('not_found', 'There is no such area.');
-	if (found.archivedAt) {
-		const message = 'That area is archived.';
-		throw new AppError('invalid', message, { areaId: message });
-	}
-}
-
 /**
  * The event a task follows, held until the transaction ends so that its dates cannot change between
  * working out a window from them and storing it. Undefined if there is none.
@@ -128,7 +116,7 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<Task> {
 
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
-		if (areaId !== null) await checkArea(inTx, areaId);
+		if (areaId !== null) await checkAreaInUse(inTx, areaId, 'areaId');
 		// The schema has made sure of both dates when there is no anchor.
 		const window = anchor
 			? dueWindow(await holdEvent(inTx, anchor.eventId), anchor)
@@ -170,7 +158,7 @@ export async function updateTask(
 		const current = await holdTask(inTx, id);
 		// A task keeps an area that has since been archived, so only a new one is checked.
 		if (changes.areaId != null && changes.areaId !== current.areaId) {
-			await checkArea(inTx, changes.areaId);
+			await checkAreaInUse(inTx, changes.areaId, 'areaId');
 		}
 		return changeTask(inTx, id, changes);
 	});

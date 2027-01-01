@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, test } from 'vitest';
 import type { Actor } from '../context';
-import { area, event, yard } from '../db/schema';
+import { area, event, task, yard } from '../db/schema';
 import { setupTestDb } from '../testing/db';
 import { archiveArea, createArea } from './areas';
 import {
@@ -15,6 +15,7 @@ import {
 	unconfirmEvent,
 	updateEvent
 } from './events';
+import { createTask, getTask } from './tasks';
 import { saveYard } from './yard';
 
 const profile = {
@@ -44,6 +45,7 @@ beforeAll(async () => {
 	t = await setupTestDb();
 });
 beforeEach(async () => {
+	await t.db.delete(task);
 	await t.db.delete(event);
 	await t.db.delete(area);
 	await t.db.delete(yard);
@@ -110,7 +112,7 @@ describe('frost events', () => {
 		]);
 	});
 
-	test('changing the profile moves unconfirmed frost events only', async () => {
+	test('expected frost dates follow the profile, confirmed or not', async () => {
 		await saveYard(t.ctx(), profile);
 		const spring = await frost('last_spring_frost');
 		await confirmEvent(t.ctx(), spring.id, { edge: 'both', date: '2027-03-25' });
@@ -186,6 +188,24 @@ describe('frost events', () => {
 		expect(await ids('2027-03-25', '2027-03-25')).toContain(spring.id);
 		expect(await ids('2027-03-01', '2027-03-24')).not.toContain(spring.id);
 		expect(await ids('2027-03-26', '2027-04-30')).not.toContain(spring.id);
+	});
+
+	it('move the tasks that follow them when confirmed, and back when that is undone', async () => {
+		await saveYard(t.ctx(), profile);
+		const spring = await frost('last_spring_frost');
+		const { id } = await createTask(t.ctx(), {
+			title: 'Plant out the tomatoes',
+			anchor: { eventId: spring.id, edge: 'end', offsetDays: 7, windowDays: 7 }
+		});
+		const due = async () => {
+			const { dueStart, dueEnd } = await getTask(t.ctx(), id);
+			return [dueStart, dueEnd];
+		};
+		expect(await due()).toEqual(['2027-03-27', '2027-04-02']);
+		await confirmEvent(t.ctx(), spring.id, { edge: 'both', date: '2027-03-25' });
+		expect(await due()).toEqual(['2027-04-01', '2027-04-07']);
+		await unconfirmEvent(t.ctx(), spring.id, { edge: 'both' });
+		expect(await due()).toEqual(['2027-03-27', '2027-04-02']);
 	});
 
 	it('can have a confirmation cleared', async () => {

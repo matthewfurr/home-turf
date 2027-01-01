@@ -20,6 +20,7 @@ import {
 	taskWindow
 } from '../../schemas/tasks';
 import { yardInput } from '../../schemas/yard';
+import { API_KEY_REQUESTS_PER_MINUTE } from '../auth/core';
 
 type JsonSchema = Record<string, unknown> & {
 	properties?: Record<string, JsonSchema>;
@@ -46,7 +47,7 @@ An address with a trailing slash is answered with a 308 to the one without.
 Dates are YYYY-MM-DD in the yard's time zone. Temperatures are in degrees Celsius.
 
 A success is { "data": ... } and a failure { "error": { "code", "message", "fields"? } }.
-Each key may make 300 requests a minute.`;
+Each key may make ${API_KEY_REQUESTS_PER_MINUTE} requests a minute.`;
 
 function jsonSchema(schema: z.ZodType): JsonSchema {
 	const made = z.toJSONSchema(schema, {

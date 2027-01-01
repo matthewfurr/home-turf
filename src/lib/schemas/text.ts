@@ -29,3 +29,12 @@ export function unstorable(value: unknown): string | undefined {
 export function text(missing?: string) {
 	return z.string(missing).refine(isStorableText, UNSTORABLE_TEXT);
 }
+
+export const MAX_TITLE = 120;
+const missingTitle = 'Enter a title.';
+
+/** What a task or an event is called. */
+export const title = text(missingTitle)
+	.trim()
+	.min(1, missingTitle)
+	.max(MAX_TITLE, `Use ${MAX_TITLE} characters or fewer.`);

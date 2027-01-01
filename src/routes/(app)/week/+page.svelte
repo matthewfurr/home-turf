@@ -11,6 +11,7 @@
 	import { tools } from '#lib/shell/tools.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
 	import { isOverdue, savedText } from '#lib/tasks/due-text.ts';
+	import { EVENT_DAYS, TASK_DAYS } from '#lib/tasks/week-span.ts';
 	import { readAddress, weekAction, weekHref, type WeekAddress } from './address';
 	import type { PageProps } from './$types';
 
@@ -27,12 +28,12 @@
 		coming: {
 			label: 'Coming up',
 			tasks: data.comingUp,
-			empty: 'Nothing starts in the next 14 days.'
+			empty: `Nothing starts in the next ${TASK_DAYS} days.`
 		},
 		done: {
 			label: 'Done',
 			tasks: data.recent,
-			empty: 'Nothing done or skipped in the last 14 days.'
+			empty: `Nothing done or skipped in the last ${TASK_DAYS} days.`
 		}
 	});
 	const list = $derived(data.address.list);
@@ -41,8 +42,8 @@
 	const summary = $derived(
 		{
 			due: `${tasks.length} ${tasks.length === 1 ? 'thing' : 'things'} to do${overdue ? `, ${overdue} overdue` : ''}`,
-			coming: 'Starting in the next 14 days',
-			done: 'Done or skipped in the last 14 days'
+			coming: `Starting in the next ${TASK_DAYS} days`,
+			done: `Done or skipped in the last ${TASK_DAYS} days`
 		}[list]
 	);
 
@@ -259,7 +260,7 @@
 							{/each}
 						</div>
 					{:else}
-						<p class="text-sm text-ink-soft">Nothing within a week of today.</p>
+						<p class="text-sm text-ink-soft">Nothing within {EVENT_DAYS} days of today.</p>
 					{/if}
 				</section>
 			</div>

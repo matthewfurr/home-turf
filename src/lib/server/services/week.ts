@@ -1,5 +1,6 @@
 import { and, between, desc, eq, inArray, isNull, max, or } from 'drizzle-orm';
 import { addDays, type PlainDate } from '../../dates';
+import { EVENT_DAYS, TASK_DAYS } from '../../tasks/week-span';
 import type { Ctx } from '../context';
 import { logEntry, task } from '../db/schema';
 import { listEvents, type YardEvent } from './events';
@@ -13,11 +14,6 @@ export type WeekView = {
 	recent: Task[];
 	events: YardEvent[];
 };
-
-/** How far ahead tasks are listed, and how far back the ones that are finished with. */
-const TASK_DAYS = 14;
-/** How far either side of today an event counts as around now. */
-const EVENT_DAYS = 7;
 
 /**
  * What the yard needs around today. An area narrows the tasks to its own, and the events to its own

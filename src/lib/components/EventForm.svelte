@@ -6,6 +6,7 @@
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import type { PlainDate } from '#lib/dates.ts';
+	import { MAX_TITLE } from '#lib/schemas/text.ts';
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
@@ -81,7 +82,7 @@
 				name="title"
 				bind:value={fields.title}
 				required
-				maxlength={120}
+				maxlength={MAX_TITLE}
 				autocomplete="off"
 				{...invalid('title')}
 			/>

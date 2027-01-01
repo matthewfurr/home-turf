@@ -11,8 +11,9 @@ import {
 import { isStorableText } from '../../schemas/text';
 import { isFrostDate, isOneDay } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
-import { area, event, task } from '../db/schema';
+import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
+import { checkAreaInUse } from './areas';
 import { recomputeAnchoredTasks } from './tasks';
 import { getYard, yardToday } from './yard';
 
@@ -83,12 +84,7 @@ async function checkSubject(
 		return;
 	}
 	if (subjectId === null) throw invalid('subjectId', 'Choose an area.');
-	const [found] = await ctx.db
-		.select({ archivedAt: area.archivedAt })
-		.from(area)
-		.where(eq(area.id, subjectId));
-	if (!found) throw new AppError('not_found', 'There is no such area.');
-	if (found.archivedAt) throw invalid('subjectId', 'That area is archived.');
+	await checkAreaInUse(ctx, subjectId, 'subjectId');
 }
 
 type Dates = Pick<YardEvent, (typeof dateFields)[number]>;

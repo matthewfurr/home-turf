@@ -45,6 +45,8 @@ export async function setupTestDb() {
 
 	return {
 		db,
+		/** For code that reads DATABASE_URL itself. */
+		url: url.href,
 		ctx: (actor: Actor = testOwner, now: Date = new Date('2027-03-15T16:00:00Z')): Ctx => ({
 			db,
 			actor,

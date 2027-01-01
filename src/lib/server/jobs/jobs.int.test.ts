@@ -84,10 +84,7 @@ describe('startJobs', () => {
 	beforeAll(async () => {
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const { port } = server.address() as AddressInfo;
-		const [{ name }] = await t.db.execute<{ name: string }>(sql`select current_database() as name`);
-		const url = new URL(process.env.TEST_DATABASE_URL!);
-		url.pathname = `/${name}`;
-		vi.stubEnv('DATABASE_URL', url.href);
+		vi.stubEnv('DATABASE_URL', t.url);
 		vi.stubEnv('HOME_TURF_FORECAST_URL', `http://127.0.0.1:${port}/v1/forecast`);
 	});
 	afterAll(() => {
@@ -113,7 +110,7 @@ describe('startJobs', () => {
 		const jobs = await startJobs(t.db);
 		try {
 			const schedules = await t.db.execute(sql`select name, cron, timezone from pgboss.schedule`);
-			expect([...schedules]).toEqual([{ name: 'daily', cron: '15 5 * * *', timezone: 'UTC' }]);
+			expect([...schedules]).toEqual([{ name: 'daily', cron: '15 11 * * *', timezone: 'UTC' }]);
 			const [queue] = await t.db.execute(
 				sql`select policy, retry_limit from pgboss.queue where name = 'daily'`
 			);

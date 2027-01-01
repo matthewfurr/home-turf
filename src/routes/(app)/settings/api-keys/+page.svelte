@@ -4,6 +4,7 @@
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
+	import { MAX_KEY_NAME } from '#lib/schemas/apiKeys.ts';
 	import NewKey from './NewKey.svelte';
 	import type { PageProps } from './$types';
 
@@ -86,7 +87,7 @@
 					name="name"
 					value={form?.name ?? ''}
 					required
-					maxlength={60}
+					maxlength={MAX_KEY_NAME}
 					autocomplete="off"
 					aria-invalid={form?.problem ? true : undefined}
 					aria-describedby={form?.problem ? `${id}-name-error` : undefined}

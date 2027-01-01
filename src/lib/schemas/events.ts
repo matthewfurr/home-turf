@@ -1,13 +1,7 @@
 import { z } from 'zod';
 import { plainDate } from './dates';
 import { pageQuery, slice } from './page';
-import { text } from './text';
-
-const missingTitle = 'Enter a title.';
-const title = text(missingTitle)
-	.trim()
-	.min(1, missingTitle)
-	.max(120, 'Use 120 characters or fewer.');
+import { text, title } from './text';
 
 export const eventInput = z.object({
 	title,

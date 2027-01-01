@@ -9,6 +9,7 @@
 	import { Textarea } from '#lib/components/ui/textarea/index.ts';
 	import { addDays, formatDateRange, type PlainDate } from '#lib/dates.ts';
 	import { anchorForm } from '#lib/schemas/tasks.ts';
+	import { MAX_TITLE } from '#lib/schemas/text.ts';
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import type { Task } from '#lib/server/services/tasks.ts';
@@ -127,7 +128,7 @@
 					name="title"
 					bind:value={fields.title}
 					required
-					maxlength={120}
+					maxlength={MAX_TITLE}
 					autocomplete="off"
 					{...invalid('title')}
 				/>

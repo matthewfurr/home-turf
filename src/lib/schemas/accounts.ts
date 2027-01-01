@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { text } from './text';
 
+/** How long an invite link can be used for. */
+export const INVITE_DAYS = 7;
+
 const email = z.string().trim().pipe(z.email('Enter an email address, like sam@example.com.'));
 
 export const newAccountSchema = z.object({
