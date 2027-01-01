@@ -25,7 +25,8 @@ function safeCause(cause: unknown): Error {
 	return Object.assign(error, { code, table, constraint });
 }
 
-function withoutValues(error: unknown): unknown {
+/** An error as it may be logged: without the values of the query that failed. */
+export function withoutValues(error: unknown): unknown {
 	if (!(error instanceof DrizzleQueryError)) return error;
 	return new Error(`Failed query: ${error.query}`, { cause: safeCause(error.cause) });
 }

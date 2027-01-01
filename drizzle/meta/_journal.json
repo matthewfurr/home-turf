@@ -64,6 +64,13 @@
       "when": 1798760917404,
       "tag": "0008_glossy_mesmero",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798762170900,
+      "tag": "0009_mute_gunslinger",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { plainDate } from './dates';
+import { pageQuery, slice } from './page';
+import { text } from './text';
 
 const missingTitle = 'Enter a title.';
-const title = z
-	.string(missingTitle)
+const title = text(missingTitle)
 	.trim()
 	.min(1, missingTitle)
 	.max(120, 'Use 120 characters or fewer.');
@@ -11,7 +12,7 @@ const title = z
 export const eventInput = z.object({
 	title,
 	subjectType: z.enum(['yard', 'area'], 'Choose what this is about.').optional(),
-	subjectId: z.string().nullable().optional(),
+	subjectId: text().nullable().optional(),
 	expectedStart: plainDate,
 	expectedEnd: plainDate
 });
@@ -25,13 +26,13 @@ export const eventForm = z
 			z.object({
 				length: z.literal('day'),
 				title,
-				subjectId: z.string(),
+				subjectId: text(),
 				expectedStart: plainDate
 			}),
 			z.object({
 				length: z.literal('span'),
 				title,
-				subjectId: z.string(),
+				subjectId: text(),
 				expectedStart: plainDate,
 				expectedEnd: plainDate
 			})
@@ -58,4 +59,5 @@ export const confirmation = z.object({
 
 export const unconfirmation = confirmation.pick({ edge: true });
 
-export const eventRange = z.object({ from: plainDate, to: plainDate });
+export const eventRange = z.object({ from: plainDate, to: plainDate, ...slice });
+export const eventListQuery = eventRange.extend(pageQuery.shape);

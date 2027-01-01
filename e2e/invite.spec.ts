@@ -53,6 +53,21 @@ test('the owner invites someone, who joins as a member, and later removes them',
 		});
 		expect(res.status(), action).toBe(403);
 	}
+	// Nor may they manage API keys, by page, by posting to it or over the key plugin's endpoints.
+	expect((await member.goto('/settings/api-keys'))?.status()).toBe(403);
+	for (const action of ['create', 'revoke']) {
+		const res = await context.request.post(`/settings/api-keys?/${action}`, {
+			form: { id: 'anything', name: 'Mine' },
+			headers: formHeaders,
+			maxRedirects: 0
+		});
+		expect(res.status(), action).toBe(403);
+	}
+	const plugin = await context.request.post('/api/auth/api-key/create', {
+		headers: { origin: formHeaders.origin },
+		data: { name: 'Mine' }
+	});
+	expect(plugin.status()).toBe(404);
 	await member.goto('/settings');
 	await expect(member).toHaveURL(/\/settings\/yard$/);
 	await expect(member.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();

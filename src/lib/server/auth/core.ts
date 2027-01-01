@@ -1,6 +1,8 @@
+import { apiKey } from '@better-auth/api-key';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { MAX_KEY_NAME } from '../../schemas/apiKeys';
 import type { Db } from '../db/index';
 import { CLIENT_ADDRESS_HEADER } from './client-address';
 import { hideQueryValues } from './query-errors';
@@ -9,6 +11,10 @@ import { isSignupAllowed } from './signup-gate';
 const MIN_SECRET_LENGTH = 32;
 /** The one in devenv.nix. It is in the repository, so it protects nothing. */
 const DEVELOPMENT_SECRET = 'development-only-secret-never-use-in-production';
+
+/** Every API key starts with this, so that one can be told apart from other secrets. */
+export const API_KEY_PREFIX = 'ht_';
+export const API_KEY_REQUESTS_PER_MINUTE = 300;
 
 /**
  * The whole Better Auth configuration, free of SvelteKit so command-line scripts can use it.
@@ -60,10 +66,31 @@ export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
 				if (ctx.path === '/sign-up/email' && !isSignupAllowed()) {
 					throw new APIError('FORBIDDEN', { message: 'Sign-up is closed.' });
 				}
+				// The key plugin's own endpoints would let any signed-in member make and revoke keys.
+				// The app's services call them without a request; a request of any kind is turned away.
+				if (ctx.path.startsWith('/api-key/') && (ctx.request || ctx.headers)) {
+					throw new APIError('NOT_FOUND');
+				}
 				return Promise.resolve();
 			})
 		},
-		plugins: extraPlugins
+		plugins: [
+			apiKey({
+				defaultPrefix: API_KEY_PREFIX,
+				requireName: true,
+				maximumNameLength: MAX_KEY_NAME,
+				// Only a hash is stored, and none of the key's own characters beside it.
+				disableKeyHashing: false,
+				startingCharactersConfig: { shouldStore: false },
+				// A key is never a way to a browser session.
+				enableSessionForAPIKeys: false,
+				keyExpiration: { defaultExpiresIn: null, disableCustomExpiresTime: true },
+				// Off: it counts until a key has been idle for the whole window, so steady polling
+				// would be refused. `createApiKey` gives each key a quota refilled every minute instead.
+				rateLimit: { enabled: false }
+			}),
+			...extraPlugins
+		]
 	});
 }
 

@@ -1,20 +1,20 @@
 import { z } from 'zod';
 import { plainDate } from './dates';
+import { pageQuery, slice } from './page';
+import { text, unstorable, UNSTORABLE_TEXT } from './text';
 import { webAddress } from './url';
 
 export const taskStatuses = ['todo', 'done', 'skipped'] as const;
 export const taskOrigins = ['manual', 'rule', 'ai'] as const;
 
 const missingTitle = 'Enter a title.';
-const title = z
-	.string(missingTitle)
+const title = text(missingTitle)
 	.trim()
 	.min(1, missingTitle)
 	.max(120, 'Use 120 characters or fewer.');
-const notes = z.string().trim().max(2000, 'Use 2,000 characters or fewer.');
+const notes = text().trim().max(2000, 'Use 2,000 characters or fewer.');
 // A form's "No area" option sends an empty string.
-const areaId = z
-	.string()
+const areaId = text()
 	.nullable()
 	.transform((id) => id || null);
 
@@ -28,7 +28,7 @@ const windowMessage = 'Use a whole number of days from 1 to 366.';
 const windowDays = days(1, 366, windowMessage);
 
 const anchor = z.object({
-	eventId: z.string('Choose an event.'),
+	eventId: text('Choose an event.'),
 	edge: z.enum(['start', 'end'], 'Choose the start or the end of the event.'),
 	offsetDays,
 	windowDays: windowDays.default(7)
@@ -73,7 +73,7 @@ function typedNumber(message: string, number: z.ZodType<number, number>) {
 
 /** The part of the task form that ties a task to an event. */
 export const anchorForm = z.object({
-	eventId: z.string('Choose an event.').min(1, 'Choose an event.'),
+	eventId: text('Choose an event.').min(1, 'Choose an event.'),
 	edge: anchor.shape.edge,
 	offsetDays: typedNumber(offsetMessage, offsetDays),
 	windowDays: typedNumber(windowMessage, windowDays)
@@ -106,18 +106,27 @@ export const taskForm = z
 
 export const completion = z.object({
 	on: plainDate.optional(),
-	details: z.record(z.string(), z.unknown()).optional()
+	details: z
+		.record(z.string(), z.unknown())
+		// Stored as jsonb, whose keys and strings take the same rule as any text.
+		.refine((details) => !unstorable(details), UNSTORABLE_TEXT)
+		.optional()
 });
 
 export const taskFilter = z.object({
 	status: z.enum(taskStatuses, 'Choose a status.').optional(),
-	areaId: z.string().optional(),
+	areaId: text().optional(),
 	from: plainDate.optional(),
-	to: plainDate.optional()
+	to: plainDate.optional(),
+	...slice
 });
 
 export const logFilter = z.object({
 	from: plainDate.optional(),
 	to: plainDate.optional(),
-	taskId: z.string().optional()
+	taskId: text().optional(),
+	...slice
 });
+
+export const taskListQuery = taskFilter.extend(pageQuery.shape);
+export const logListQuery = logFilter.extend(pageQuery.shape);

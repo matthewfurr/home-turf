@@ -6,5 +6,6 @@ export const load: LayoutServerLoad = ({ locals }) => {
 	const yard = { label: 'Yard', route: '/(app)/settings/yard' as const };
 	const areas = { label: 'Areas', route: '/(app)/settings/areas' as const };
 	const accounts = { label: 'Accounts', route: '/(app)/settings/accounts' as const };
-	return { settingsPages: isOwner ? [yard, areas, accounts] : [yard, areas] };
+	const apiKeys = { label: 'API keys', route: '/(app)/settings/api-keys' as const };
+	return { settingsPages: isOwner ? [yard, areas, accounts, apiKeys] : [yard, areas] };
 };

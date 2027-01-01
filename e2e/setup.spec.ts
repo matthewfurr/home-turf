@@ -25,7 +25,11 @@ async function expectAccessible(page: Page) {
 	expect(results.violations).toEqual([]);
 }
 
-test('a new install opens on setup, which signs the owner in', async ({ page }) => {
+test('a new install opens on setup, which signs the owner in', async ({ page, request }) => {
+	// The API does not send a script to the setup page.
+	const api = await request.get('/api/v1/tasks', { maxRedirects: 0 });
+	expect(api.status()).toBe(401);
+	expect(await api.json()).toMatchObject({ error: { code: 'unauthorized' } });
 	for (const path of ['/', '/week', '/login']) {
 		await page.goto(path);
 		await expect(page).toHaveURL(/\/setup$/);

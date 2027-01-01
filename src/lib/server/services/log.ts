@@ -63,9 +63,9 @@ export async function addLogEntry(
 /** In the order written. `from` and `to` go by the day it happened, both counted. */
 export async function listLog(
 	ctx: Ctx,
-	f: { from?: PlainDate; to?: PlainDate; taskId?: string } = {}
+	f: { from?: PlainDate; to?: PlainDate; taskId?: string; limit?: number; offset?: number } = {}
 ): Promise<LogEntry[]> {
-	const { from, to, taskId } = checkInput(logFilter, f);
+	const { from, to, taskId, limit, offset } = checkInput(logFilter, f);
 	const rows = await ctx.db
 		.select()
 		.from(logEntry)
@@ -76,6 +76,8 @@ export async function listLog(
 				taskId === undefined ? undefined : eq(logEntry.taskId, taskId)
 			)
 		)
-		.orderBy(asc(logEntry.createdAt), asc(logEntry.sequence));
+		.orderBy(asc(logEntry.createdAt), asc(logEntry.sequence))
+		.limit(limit ?? Number.MAX_SAFE_INTEGER)
+		.offset(offset ?? 0);
 	return rows.map(toEntry);
 }

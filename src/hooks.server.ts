@@ -3,14 +3,16 @@ import { redirect } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { building } from '$app/env';
+import { fail, methodNotAllowed } from '#lib/server/api/respond.ts';
 import { getAuth } from '#lib/server/auth/auth.ts';
 import { setClientAddress } from '#lib/server/auth/client-address.ts';
 import { kinds } from '#lib/server/catalog/kinds.ts';
-import type { Actor } from '#lib/server/context.ts';
+import { AppError, type Actor } from '#lib/server/context.ts';
 import { closeDb, db } from '#lib/server/db/index.ts';
 import { migrate } from '#lib/server/db/migrate.ts';
 import { startJobs } from '#lib/server/jobs/index.ts';
 import { anyUser } from '#lib/server/services/accounts.ts';
+import { actorFromApiKey } from '#lib/server/services/apiKeys.ts';
 import { loadCatalog } from '#lib/server/services/catalog.ts';
 import { getYard } from '#lib/server/services/yard.ts';
 
@@ -49,6 +51,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.actor = null;
 	// A health check has to answer even when the session cannot be read.
 	if (building || event.route.id === '/healthz') return resolve(event);
+	// The API has its own rule: a key, and never a session or a redirect.
+	if (isApiRequest(event)) return answerApi(event, resolve);
 
 	setClientAddress(event.request.headers, () => event.getClientAddress());
 
@@ -65,6 +69,44 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	});
 };
+
+const API = '/api/v1';
+const PUBLIC_API_ROUTE = '/api/v1/openapi.json';
+
+/** By the route that would run as well as the address, which can spell it another way. */
+function isApiRequest({ route, url }: Parameters<Handle>[0]['event']): boolean {
+	const under = (path: string) => path === API || path.startsWith(`${API}/`);
+	return under(url.pathname) || (route.id !== null && under(route.id));
+}
+
+/** Lets a request through on the strength of its API key alone. */
+async function answerApi(
+	event: Parameters<Handle>[0]['event'],
+	resolve: Parameters<Handle>[0]['resolve']
+): Promise<Response> {
+	if (event.route.id !== PUBLIC_API_ROUTE) {
+		try {
+			event.locals.actor = await readKeyActor(event.request.headers);
+		} catch (error) {
+			return fail(error);
+		}
+		if (!event.locals.actor) {
+			const message = 'Send a valid API key as "Authorization: Bearer <key>".';
+			return fail(new AppError('unauthorized', message));
+		}
+	}
+	if (event.route.id === null) {
+		return fail(new AppError('not_found', 'There is no such address.'));
+	}
+	const response = await resolve(event);
+	// SvelteKit's own answer is plain text.
+	return response.status === 405 ? methodNotAllowed(response.headers.get('allow') ?? '') : response;
+}
+
+async function readKeyActor(headers: Headers): Promise<Actor | null> {
+	const key = /^Bearer +(\S+)$/i.exec(headers.get('authorization') ?? '')?.[1];
+	return key ? actorFromApiKey(db, key) : null;
+}
 
 async function readActor(headers: Headers): Promise<Actor | null> {
 	const session = await getAuth(db).api.getSession({ headers });

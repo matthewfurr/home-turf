@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
-import { z } from 'zod';
-import { plainDate } from '../../schemas/dates';
+import { soilRange } from '../../schemas/soil';
 import type { PlainDate } from '../../dates';
 import type { Ctx } from '../context';
 import { soilReading } from '../db/schema';
@@ -9,8 +8,6 @@ import { fetchSoilDays, type SoilDay } from '../soil/open-meteo';
 import { getYard, yardToday } from './yard';
 
 export const SOIL_DEPTH_CM = 6;
-
-const soilRange = z.object({ from: plainDate, to: plainDate });
 
 const soilDay = {
 	date: soilReading.date,
@@ -72,12 +69,14 @@ export async function latestSoil(ctx: Ctx): Promise<SoilDay | null> {
 /** The readings from one day to another, both included, the earliest first. */
 export async function listSoil(
 	ctx: Ctx,
-	range: { from: PlainDate; to: PlainDate }
+	range: { from: PlainDate; to: PlainDate; limit?: number; offset?: number }
 ): Promise<SoilDay[]> {
-	const { from, to } = checkInput(soilRange, range);
+	const { from, to, limit, offset } = checkInput(soilRange, range);
 	return ctx.db
 		.select(soilDay)
 		.from(soilReading)
 		.where(and(atSoilDepth, gte(soilReading.date, from), lte(soilReading.date, to)))
-		.orderBy(asc(soilReading.date));
+		.orderBy(asc(soilReading.date))
+		.limit(limit ?? Number.MAX_SAFE_INTEGER)
+		.offset(offset ?? 0);
 }

@@ -446,11 +446,23 @@ describe('tasks', () => {
 		});
 	});
 
-	it.each(['nope', ' ', 'no\u0000pe'])('has no area %j to go in', async (areaId) => {
+	it.each(['nope', ' '])('has no area %j to go in', async (areaId) => {
 		const one = await createTask(t.ctx(), mow);
 		const refused = { name: 'AppError', code: 'not_found' };
 		await expect(createTask(t.ctx(), { ...mow, areaId })).rejects.toMatchObject(refused);
 		await expect(updateTask(t.ctx(), one.id, { areaId })).rejects.toMatchObject(refused);
+		expect(await listTasks(t.ctx())).toEqual([one]);
+	});
+
+	it('refuses an area id with a NUL as invalid', async () => {
+		const one = await createTask(t.ctx(), mow);
+		const refused = { code: 'invalid', fields: { areaId: expect.any(String) as unknown } };
+		await expect(createTask(t.ctx(), { ...mow, areaId: 'no\u0000pe' })).rejects.toMatchObject(
+			refused
+		);
+		await expect(updateTask(t.ctx(), one.id, { areaId: 'no\u0000pe' })).rejects.toMatchObject(
+			refused
+		);
 		expect(await listTasks(t.ctx())).toEqual([one]);
 	});
 

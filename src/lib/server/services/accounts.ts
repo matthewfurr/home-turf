@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { newAccountSchema, type NewAccount } from '../../schemas/accounts';
+import { isStorableText } from '../../schemas/text';
 import { createAuth } from '../auth/core';
 import { withSignupAllowed } from '../auth/signup-gate';
 import { AppError, requireOwner, type Ctx } from '../context';
@@ -101,11 +102,13 @@ export async function listInvites(
 /** Withdraws an invite that has not been used. */
 export async function revokeInvite(ctx: Ctx, id: string): Promise<void> {
 	requireOwner(ctx);
+	const gone = new AppError('not_found', 'That invite is no longer open.');
+	if (!isStorableText(id)) throw gone;
 	const revoked = await ctx.db
 		.delete(invite)
 		.where(and(eq(invite.id, id), isNull(invite.acceptedAt)))
 		.returning({ id: invite.id });
-	if (revoked.length === 0) throw new AppError('not_found', 'That invite is no longer open.');
+	if (revoked.length === 0) throw gone;
 }
 
 /** Whether a token can still be accepted. It does not say why one cannot. */
@@ -169,12 +172,14 @@ export async function removeMember(ctx: Ctx, userId: string): Promise<void> {
 	if (ctx.actor.type === 'user' && ctx.actor.id === userId) {
 		throw new AppError('invalid', 'You cannot remove your own account.');
 	}
+	const noMember = new AppError('not_found', 'There is no such member.');
+	if (!isStorableText(userId)) throw noMember;
 	// The session and account tables cascade from the user row.
 	const removed = await ctx.db
 		.delete(user)
 		.where(and(eq(user.id, userId), eq(user.role, 'member')))
 		.returning({ id: user.id });
-	if (removed.length === 0) throw new AppError('not_found', 'There is no such member.');
+	if (removed.length === 0) throw noMember;
 }
 
 /** Gives an account a new random password and signs it out everywhere. */

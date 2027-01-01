@@ -8,7 +8,13 @@ export type Actor =
 export type Ctx = { db: Db; actor: Actor; now: Date };
 
 export type ErrorCode =
-	'invalid' | 'not_found' | 'forbidden' | 'conflict' | 'unauthorized' | 'unavailable';
+	| 'invalid'
+	| 'not_found'
+	| 'forbidden'
+	| 'conflict'
+	| 'unauthorized'
+	| 'unavailable'
+	| 'rate_limited';
 
 export class AppError extends Error {
 	constructor(

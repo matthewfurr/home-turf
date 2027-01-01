@@ -27,6 +27,7 @@
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.1",
+		"@better-auth/api-key": "1.7.32",
 		"@better-auth/drizzle-adapter": "1.7.32",
 		"@eslint/js": "10.0.1",
 		"@fontsource-variable/gabarito": "6.0.0",

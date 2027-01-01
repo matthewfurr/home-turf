@@ -1,5 +1,6 @@
 // The kinds of reference data. Each has a folder under `data/` and a schema that extends baseEntry.
 import { z } from 'zod';
+import { text } from '../../schemas/text';
 import { webAddress } from '../../schemas/url';
 
 /**
@@ -11,10 +12,10 @@ export const baseEntry = z.strictObject({
 		.string()
 		.max(80)
 		.regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
-	name: z.string().min(1).max(120),
-	sources: z.array(z.strictObject({ title: z.string().min(1), url: webAddress })).min(1),
-	zones: z.array(z.string()).optional(),
-	art: z.string().optional()
+	name: text().min(1).max(120),
+	sources: z.array(z.strictObject({ title: text().min(1), url: webAddress })).min(1),
+	zones: z.array(text()).optional(),
+	art: text().optional()
 });
 
 export type KindRegistry = Record<string, z.ZodType>;

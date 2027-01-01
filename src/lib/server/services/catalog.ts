@@ -5,7 +5,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { scanDataDir, unstorable, type FileProblem } from '../catalog/files';
+import { unstorable } from '../../schemas/text';
+import { scanDataDir, type FileProblem } from '../catalog/files';
 import { kinds, kindSchema, type KindRegistry } from '../catalog/kinds';
 import { AppError, type Ctx } from '../context';
 import type { Db } from '../db/index';

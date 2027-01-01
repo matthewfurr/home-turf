@@ -8,6 +8,7 @@ import {
 	eventRange,
 	unconfirmation
 } from '../../schemas/events';
+import { isStorableText } from '../../schemas/text';
 import { isFrostDate, isOneDay } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { area, event, task } from '../db/schema';
@@ -47,6 +48,11 @@ function eventNotFound(): AppError {
 
 function invalid(field: string, message: string): AppError {
 	return new AppError('invalid', message, { [field]: message });
+}
+
+/** An id the database cannot hold names no event, and asking it would only fail. */
+function checkEventId(id: string): void {
+	if (!isStorableText(id)) throw eventNotFound();
 }
 
 /** The row without its year, which only keeps frost events unique. */
@@ -154,6 +160,7 @@ export async function updateEvent(
 	patch: Partial<EventInput & { actualStart: PlainDate | null; actualEnd: PlainDate | null }>
 ): Promise<YardEvent> {
 	const parsed = checkInput(eventPatch, patch);
+	checkEventId(id);
 
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
@@ -228,6 +235,7 @@ export async function unconfirmEvent(
 
 /** Removes an event. Tasks that followed it keep the dates they have. */
 export async function deleteEvent(ctx: Ctx, id: string): Promise<void> {
+	checkEventId(id);
 	await ctx.db.transaction(async (tx) => {
 		// Held, so that no task can start following it while it goes.
 		const [current] = await tx.select().from(event).where(eq(event.id, id)).for('update');
@@ -247,6 +255,7 @@ export async function deleteEvent(ctx: Ctx, id: string): Promise<void> {
 }
 
 export async function getEvent(ctx: Ctx, id: string): Promise<YardEvent> {
+	checkEventId(id);
 	const [row] = await ctx.db.select().from(event).where(eq(event.id, id));
 	if (!row) throw eventNotFound();
 	return toEvent(row);
@@ -255,14 +264,16 @@ export async function getEvent(ctx: Ctx, id: string): Promise<YardEvent> {
 /** Events whose effective dates overlap the range, the earliest start first. */
 export async function listEvents(
 	ctx: Ctx,
-	range: { from: PlainDate; to: PlainDate }
+	range: { from: PlainDate; to: PlainDate; limit?: number; offset?: number }
 ): Promise<YardEvent[]> {
-	const { from, to } = checkInput(eventRange, range);
+	const { from, to, limit, offset } = checkInput(eventRange, range);
 	const rows = await ctx.db
 		.select()
 		.from(event)
 		.where(and(lte(effectiveStart, to), gte(effectiveEnd, from)))
-		.orderBy(asc(effectiveStart), asc(event.title), asc(event.id));
+		.orderBy(asc(effectiveStart), asc(event.title), asc(event.id))
+		.limit(limit ?? Number.MAX_SAFE_INTEGER)
+		.offset(offset ?? 0);
 	return rows.map(toEvent);
 }
 

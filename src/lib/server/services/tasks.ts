@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, gte, lte } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
+import { isStorableText } from '../../schemas/text';
 import { completion, taskFilter, taskInput, taskPatch, taskWindow } from '../../schemas/tasks';
 import { dueWindow, type Anchor } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
@@ -73,12 +74,17 @@ export function toTask(row: Row): Task {
 	};
 }
 
+/** An id the database cannot hold names no task, and asking it would only fail. */
+function checkTaskId(id: string): void {
+	if (!isStorableText(id)) throw taskNotFound();
+}
+
 /** Only an area that is in use takes a task. */
 async function checkArea(ctx: Ctx, areaId: string): Promise<void> {
-	// Postgres refuses a NUL in text, so no area's id has one and asking would only fail.
-	const [found] = areaId.includes('\0')
-		? []
-		: await ctx.db.select({ archivedAt: area.archivedAt }).from(area).where(eq(area.id, areaId));
+	const [found] = await ctx.db
+		.select({ archivedAt: area.archivedAt })
+		.from(area)
+		.where(eq(area.id, areaId));
 	if (!found) throw new AppError('not_found', 'There is no such area.');
 	if (found.archivedAt) {
 		const message = 'That area is archived.';
@@ -104,6 +110,7 @@ async function holdEvent(ctx: Ctx, eventId: string) {
 
 /** A task's row, held so that two changes at once cannot both act on the same status. */
 async function holdTask(ctx: Ctx, id: string): Promise<Row> {
+	checkTaskId(id);
 	const [row] = await ctx.db.select().from(task).where(eq(task.id, id)).for('update');
 	if (!row) throw taskNotFound();
 	return row;
@@ -269,11 +276,13 @@ export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 
 /** Removes a task. What the log says about it stays. */
 export async function deleteTask(ctx: Ctx, id: string): Promise<void> {
+	checkTaskId(id);
 	const [row] = await ctx.db.delete(task).where(eq(task.id, id)).returning({ id: task.id });
 	if (!row) throw taskNotFound();
 }
 
 export async function getTask(ctx: Ctx, id: string): Promise<Task> {
+	checkTaskId(id);
 	const [row] = await ctx.db.select().from(task).where(eq(task.id, id));
 	if (!row) throw taskNotFound();
 	return toTask(row);
@@ -282,9 +291,16 @@ export async function getTask(ctx: Ctx, id: string): Promise<Task> {
 /** The soonest due first. `from` and `to` keep the tasks whose window overlaps them, both counted. */
 export async function listTasks(
 	ctx: Ctx,
-	f: { status?: TaskStatus; areaId?: string; from?: PlainDate; to?: PlainDate } = {}
+	f: {
+		status?: TaskStatus;
+		areaId?: string;
+		from?: PlainDate;
+		to?: PlainDate;
+		limit?: number;
+		offset?: number;
+	} = {}
 ): Promise<Task[]> {
-	const { status, areaId, from, to } = checkInput(taskFilter, f);
+	const { status, areaId, from, to, limit, offset } = checkInput(taskFilter, f);
 	const rows = await ctx.db
 		.select()
 		.from(task)
@@ -296,12 +312,15 @@ export async function listTasks(
 				to === undefined ? undefined : lte(task.dueStart, to)
 			)
 		)
-		.orderBy(asc(task.dueStart), asc(task.dueEnd), asc(task.createdAt), asc(task.id));
+		.orderBy(asc(task.dueStart), asc(task.dueEnd), asc(task.createdAt), asc(task.id))
+		.limit(limit ?? Number.MAX_SAFE_INTEGER)
+		.offset(offset ?? 0);
 	return rows.map(toTask);
 }
 
 /** How many tasks follow an event, whatever their status. */
 export async function countAnchoredTasks(ctx: Ctx, eventId: string): Promise<number> {
+	if (!isStorableText(eventId)) return 0;
 	const [row] = await ctx.db
 		.select({ tasks: count() })
 		.from(task)

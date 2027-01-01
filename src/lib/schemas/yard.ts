@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Place } from '#lib/server/geo/geocoding.ts';
+import { text as storedText } from './text';
 
 export type YardInput = {
 	name: string;
@@ -26,7 +27,7 @@ function coordinate(limit: number, message: string) {
 }
 
 function text(max: number, missing: string) {
-	return z.string(missing).trim().min(1, missing).max(max, `Use ${max} characters or fewer.`);
+	return storedText(missing).trim().min(1, missing).max(max, `Use ${max} characters or fewer.`);
 }
 
 /** Intl also takes offsets such as '+05:00', which are not zone names. */
@@ -47,13 +48,12 @@ function isMonthDay(value: string): boolean {
 }
 
 function monthDay(message: string) {
-	return z.string(message).refine(isMonthDay, message);
+	return storedText(message).refine(isMonthDay, message);
 }
 
 const latitude = coordinate(90, 'Enter a latitude from -90 to 90.');
 const longitude = coordinate(180, 'Enter a longitude from -180 to 180.');
-const timeZone = z
-	.string('Enter a time zone.')
+const timeZone = storedText('Enter a time zone.')
 	.trim()
 	.refine(isTimeZone, 'Enter a time zone, like America/New_York.');
 const placeName = text(120, 'Enter a place name.');
@@ -62,7 +62,7 @@ const placeName = text(120, 'Enter a place name.');
 export const pickedPlace = z
 	.object({
 		name: placeName,
-		admin1: z.string().trim().max(120).optional(),
+		admin1: storedText().trim().max(120).optional(),
 		latitude,
 		longitude,
 		timeZone
@@ -82,7 +82,7 @@ export const yardInput: z.ZodType<YardInput> = z.object({
 	latitude,
 	longitude,
 	timeZone,
-	hardinessZone: z.string('Choose a zone.').regex(/^(1[0-3]|[1-9])[ab]$/, 'Choose a zone.'),
+	hardinessZone: storedText('Choose a zone.').regex(/^(1[0-3]|[1-9])[ab]$/, 'Choose a zone.'),
 	lastSpringFrost: monthDay('Choose the average last spring frost date.'),
 	firstFallFrost: monthDay('Choose the average first fall frost date.')
 });
