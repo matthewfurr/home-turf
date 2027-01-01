@@ -15,7 +15,7 @@ import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
 import { checkAreaInUse } from './areas';
 import { recomputeAnchoredTasks } from './tasks';
-import { getYard, yardToday } from './yard';
+import { getYard, yardToday } from './yard-read';
 
 export type EventKind = 'last_spring_frost' | 'first_fall_frost' | 'custom' | 'milestone';
 export type YardEvent = {

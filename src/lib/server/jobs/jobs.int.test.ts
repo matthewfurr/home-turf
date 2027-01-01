@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../context';
 import { agroSample, event, yard as yardTable } from '../db/schema';
 import { saveAgroKey } from '../services/agromonitoring';
-import { listEvents } from '../services/events';
+import { getEvent, listEvents } from '../services/events';
+import { ensureMilestone } from '../services/milestones';
 import { latestSoil } from '../services/soil';
 import { saveYard } from '../services/yard';
 import { setupTestDb } from '../testing/db';
@@ -65,6 +66,19 @@ describe('runDaily', () => {
 	it('stores soil readings', async () => {
 		await runDaily(t.ctx(system), weatherStub());
 		expect((await latestSoil(t.ctx()))?.date).toBe('2027-03-14');
+	});
+
+	it('brings the milestones up to date from what it fetched', async () => {
+		const watch = { measure: 'soil_temp', direction: 'rises', value: 12.8 } as const;
+		const { id } = await ensureMilestone(t.ctx(), watch, 2027, '05-01');
+		// The stub reads 14°C from the first of its days.
+		await runDaily(t.ctx(system), weatherStub({ soilC: 14 }));
+		expect(await getEvent(t.ctx(), id)).toMatchObject({ actualBy: 'engine' });
+
+		// And without the weather, the run still gets to them.
+		await runDaily(t.ctx(system), weatherDown());
+		expect(await getEvent(t.ctx(), id)).toMatchObject({ actualBy: 'engine' });
+		await t.db.delete(event).where(eq(event.id, id));
 	});
 
 	it('takes one Agromonitoring sample when a key is set, and a refused key fails nothing', async () => {

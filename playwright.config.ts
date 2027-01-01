@@ -56,8 +56,15 @@ export default defineConfig({
 			// Starts signed in as the owner. A spec that signs out needs a session of its own (`signIn`).
 			// The yard is shared: no spec here may change it.
 			name: 'app',
-			testIgnore: ['setup.spec.ts', 'yard.spec.ts', 'acceptance.spec.ts'],
+			testIgnore: ['setup.spec.ts', 'yard.spec.ts', 'acceptance.spec.ts', 'milestone.spec.ts'],
 			dependencies: ['setup'],
+			use: { storageState: ownerSession }
+		},
+		{
+			// Moves the shared yard, which drops its readings, so it runs once the others are done.
+			name: 'moves-the-yard',
+			testMatch: 'milestone.spec.ts',
+			dependencies: ['app'],
 			use: { storageState: ownerSession }
 		},
 		{

@@ -188,6 +188,52 @@ const soilDays: JsonSchema = {
 	}
 };
 
+const nullableDate = { type: ['string', 'null'], format: 'date' };
+const eventData: JsonSchema = {
+	type: 'object',
+	properties: {
+		id: { type: 'string' },
+		kind: {
+			type: 'string',
+			enum: ['last_spring_frost', 'first_fall_frost', 'custom', 'milestone']
+		},
+		title: { type: 'string' },
+		subjectType: { type: 'string', enum: ['yard', 'area'] },
+		subjectId: { type: ['string', 'null'] },
+		expectedStart: { type: 'string', format: 'date' },
+		expectedEnd: { type: 'string', format: 'date' },
+		actualStart: nullableDate,
+		actualEnd: nullableDate,
+		series: {
+			type: 'string',
+			description:
+				'Which watched reading a milestone is for. A year has one of each. Empty otherwise.'
+		},
+		watch: {
+			type: ['object', 'null'],
+			description: 'The reading a milestone waits for. Null for other events.',
+			properties: {
+				measure: { type: 'string', description: 'Such as soil_temp or rain.' },
+				direction: { type: 'string', enum: ['rises', 'falls'] },
+				value: {
+					type: 'number',
+					description: 'In degrees Celsius for soil temperature, millimeters for rain.'
+				}
+			}
+		},
+		actualBy: {
+			type: ['string', 'null'],
+			enum: ['engine', 'hand', null],
+			description: 'Who gave a milestone its actual date: the readings, or a person.'
+		},
+		expectedBy: {
+			type: ['string', 'null'],
+			enum: ['forecast', 'history', 'fallback', null],
+			description: "What a milestone's expected date rests on."
+		}
+	}
+};
+
 const rainDays: JsonSchema = {
 	type: 'array',
 	description: 'Rainfall by day, in millimeters, the earliest first.',
@@ -217,11 +263,14 @@ export function openapiDocument() {
 			delete: operation('Archive an area.')
 		}),
 		'/api/v1/events': {
-			get: operation('The events that overlap a range of days.', { query: eventListQuery }),
+			get: operation('The events that overlap a range of days.', {
+				query: eventListQuery,
+				data: { type: 'array', items: eventData }
+			}),
 			post: operation('Add an event.', { body: eventInput, status: 201 })
 		},
 		'/api/v1/events/{id}': byId({
-			get: operation('One event.'),
+			get: operation('One event.', { data: eventData }),
 			patch: operation('Change an event.', { body: eventPatch }),
 			delete: operation('Delete an event.')
 		}),

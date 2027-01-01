@@ -40,9 +40,16 @@
 {#if isFixed(event)}
 	<EventCard {event} {today} {areas} {action} {problem} full />
 	{#if isMilestone(event)}
-		<p class="mt-4 text-sm text-pretty text-ink-soft">
-			This milestone comes from the readings, so it can't be edited or deleted here.
-		</p>
+		<!-- One confirmed by hand is the household's own word, so nothing is said of the readings. -->
+		{#if !event.actualStart}
+			<p class="mt-4 text-sm text-pretty text-ink-soft">
+				Expected from the readings and the forecast.
+			</p>
+		{:else if event.actualBy === 'engine'}
+			<p class="mt-4 text-sm text-pretty text-ink-soft">
+				Read from the {event.watch?.measure === 'rain' ? 'rainfall' : 'soil temperature'}.
+			</p>
+		{/if}
 	{:else}
 		<p class="mt-4 text-sm text-pretty text-ink-soft">
 			This date comes from your yard profile, so it can't be edited or deleted here.

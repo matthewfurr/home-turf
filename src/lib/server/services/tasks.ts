@@ -9,7 +9,7 @@ import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
 import { checkAreaInUse } from './areas';
 import { addLogEntry, type LogEntry } from './log';
-import { yardToday } from './yard';
+import { yardToday } from './yard-read';
 
 export type TaskStatus = 'todo' | 'done' | 'skipped';
 export type TaskOrigin = 'manual' | 'rule' | 'ai';

@@ -3,6 +3,7 @@ import type { Ctx } from '../context';
 import { agromonitoring, agroSample, rainReading, soilReading, yard } from '../db/schema';
 import { checkInput } from '../forms';
 import { ensureYardEvents } from './events';
+import { resetMilestones } from './milestones';
 import { yardMoved } from './yard-moved';
 import { getYard, lockYard, samePlace, toYard, yardToday } from './yard-read';
 
@@ -10,7 +11,8 @@ export { getYard, yardToday };
 
 /**
  * Creates the yard profile, or replaces it. Anyone in the household may. A yard that is new, or has
- * moved, drops the readings of the old place and asks for its own, without waiting for them.
+ * moved, drops the readings of the old place and what they confirmed, and asks for its own,
+ * without waiting for them.
  */
 export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 	const values = { ...checkInput(yardInput, input), updatedAt: ctx.now };
@@ -26,6 +28,7 @@ export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 			await tx.delete(agroSample);
 			// The shape registered there is of the old place.
 			await tx.update(agromonitoring).set({ polygonId: null });
+			await resetMilestones(inTx);
 		}
 		const [row] = await tx
 			.insert(yard)

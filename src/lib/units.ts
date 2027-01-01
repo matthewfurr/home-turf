@@ -27,3 +27,8 @@ const rainFormats: Record<UnitSystem, (mm: number) => string> = {
 export function formatRain(mm: number, system: UnitSystem = 'us'): string {
 	return rainFormats[system](mm);
 }
+
+/** The value a milestone waits for, which is in °C for soil temperature and mm for rain. */
+export function formatThreshold(measure: 'soil_temp' | 'rain', value: number): string {
+	return measure === 'soil_temp' ? formatTemperature(value) : formatRain(value);
+}

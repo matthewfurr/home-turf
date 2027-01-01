@@ -3,9 +3,11 @@ import { AppError, type Ctx } from '../context';
 import type { Db } from '../db/index';
 import { sampleAgroSoil } from '../services/agromonitoring';
 import { ensureYardEvents } from '../services/events';
+import { refreshMilestones } from '../services/milestones';
 import { backfillSoilHistory, refreshWeather } from '../services/soil';
 import { yardToday } from '../services/yard';
 import { onYardMoved } from '../services/yard-moved';
+import type { SoilDay } from '../soil/open-meteo';
 
 const daily = 'daily';
 const soilSample = 'soil-sample';
@@ -13,18 +15,23 @@ const soilSample = 'soil-sample';
 /**
  * The day's housekeeping: this year's and next year's frost events, then the soil temperature and
  * rainfall, then the past years of soil temperature if they are not in yet, then an Agromonitoring
- * sample if there is a key. A service that is away, or will not take the key, is logged and left for
- * the next time. Without a yard there is nothing to do.
+ * sample if there is a key, and last the milestones, from all of that. A service that is away, or
+ * will not take the key, is logged and left for the next time. Without a yard there is nothing to do.
  */
 export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> {
 	const year = Number((await yardToday(ctx)).slice(0, 4));
 	await ensureYardEvents(ctx, year);
 	await ensureYardEvents(ctx, year + 1);
-	await unlessAway('Soil temperature was not refreshed:', () => refreshWeather(ctx, fetchFn));
+	// Stays empty when the weather service is away.
+	let soilForecast: SoilDay[] = [];
+	await unlessAway('Soil temperature was not refreshed:', async () => {
+		soilForecast = (await refreshWeather(ctx, fetchFn))?.soilForecast ?? [];
+	});
 	await unlessAway('Past soil temperature was not fetched:', () =>
 		backfillSoilHistory(ctx, fetchFn)
 	);
 	await unlessAway('The Agromonitoring sample was not taken:', () => sampleAgroSoil(ctx, fetchFn));
+	await refreshMilestones(ctx, soilForecast);
 }
 
 /** Runs a fetch, and only logs it if the service it asks is away or refuses the key. */

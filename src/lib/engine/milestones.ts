@@ -5,7 +5,8 @@ export type Watch = { measure: string; direction: 'rises' | 'falls'; value: numb
 
 // Three days keeps one warm afternoon from counting.
 const DAYS_RUNNING = 3;
-const PAST_YEARS = 5;
+/** How many past years say when it usually happens. */
+export const PAST_YEARS = 5;
 
 /**
  * The first day of the year that begins three days running at or past the value, or null.
