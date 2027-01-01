@@ -29,10 +29,12 @@ COPY . .
 RUN DATABASE_URL=postgres://build.invalid/none pnpm build
 
 FROM ${NODE_IMAGE}
+# The app is GPL-3.0-only. The zone map's data file is not: it is Oregon State University's, on the
+# terms named in static/geo/NOTICE.md, which the image carries as build/client/geo/NOTICE.md.
 LABEL org.opencontainers.image.title="Home Turf" \
 	org.opencontainers.image.description="Self-hosted yard care: tasks, calendar and soil temperature" \
 	org.opencontainers.image.source="https://github.com/matthewfurr/home-turf" \
-	org.opencontainers.image.licenses="GPL-3.0-only"
+	org.opencontainers.image.licenses="GPL-3.0-only AND LicenseRef-PRISM-Oregon-State-University"
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=production-deps /app/node_modules ./node_modules

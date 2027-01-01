@@ -20,6 +20,8 @@ See [Self-hosting](#self-hosting) to run it and [Developing](#developing) to wor
 
 You need [Docker](https://docs.docker.com/get-docker/) Engine 25 or later with Docker Compose 2.20.2 or later, and git. It runs on amd64 and arm64, and everything it needs is free.
 
+These steps build the image from the code. Once a release exists, its image will be at `ghcr.io/matthewfurr/home-turf`.
+
 Get the code and make your settings file:
 
 ```bash
@@ -182,4 +184,10 @@ On every pull request and push to `main`, CI type-checks, lints, validates the d
 
 ### Releases
 
-Pushing a `v*` tag publishes the image to `ghcr.io/matthewfurr/home-turf`. `latest` follows the most recently published tag that is not a pre-release, so publish patches for older release lines with care.
+Pushing a `v*` tag runs everything CI runs on that commit and, only if it all passes, publishes the image to `ghcr.io/matthewfurr/home-turf`. `latest` follows the most recently published tag that is not a pre-release, so publish patches for older release lines with care.
+
+## Licence
+
+Home Turf is licensed under the [GNU General Public License, version 3](LICENSE) only.
+
+The zone map's data, `static/geo/phz-2023.topo.json`, is **not** covered by that licence. It is the property of Oregon State University (PRISM Group) and is used under their terms. It has been simplified and is not the official USDA Plant Hardiness Zone Map. See [static/geo/NOTICE.md](static/geo/NOTICE.md) for the source and the terms. The image includes this file too.
