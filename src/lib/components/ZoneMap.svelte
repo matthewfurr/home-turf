@@ -200,7 +200,11 @@
 						viewBox="{view.x} {view.y} {view.width} {view.height}"
 						onclick={(event) => {
 							const zone = zoneOf(event);
-							if (zone) value = pointed = zone;
+							if (!zone) return;
+							value = pointed = zone;
+							// The suggested zone is a pick too, though clicking it may change nothing.
+							picked = true;
+							fromMap = false;
 						}}
 						onpointermove={(event) => (pointed = zoneOf(event))}
 						onpointerleave={(event) => {
@@ -289,11 +293,11 @@
 				{/if}
 			</div>
 
-			<p class="text-xs text-ink-soft">
+			<p class="text-pretty">
 				Simplified from PRISM Group, Oregon State University data. This is not the official USDA
 				Plant Hardiness Zone Map.
 			</p>
-			<p class="-mt-1.5 text-xs text-ink-soft">
+			<p class="text-xs text-ink-soft">
 				Source:
 				<a
 					href="https://prism.oregonstate.edu"

@@ -2,7 +2,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import { resolve } from '$app/paths';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import { diffDays, formatDate, type PlainDate } from '#lib/dates.ts';
+	import { formatDate, type PlainDate } from '#lib/dates.ts';
 
 	type Props = {
 		date: PlainDate;
@@ -17,10 +17,6 @@
 
 	let signOutForm = $state<HTMLFormElement>();
 
-	const soilDate = $derived(soil && formatDate(soil.date, date));
-	// An old reading says so without being hovered over.
-	const soilIsOld = $derived(soil !== undefined && diffDays(soil.date, date) > 2);
-
 	const dateFormat = new Intl.DateTimeFormat('en-US', {
 		weekday: 'short',
 		month: 'short',
@@ -30,7 +26,7 @@
 </script>
 
 <header
-	class="flex min-h-14 items-center gap-x-2 border-b-2 border-ink bg-panel px-3 md:min-h-12 md:gap-x-4 md:px-4"
+	class="flex min-h-14 items-center gap-x-2 border-b-2 border-ink bg-panel px-3 py-1.5 md:min-h-12 md:gap-x-4 md:px-4 md:py-0"
 >
 	<a
 		href={resolve('/(app)/home')}
@@ -39,15 +35,25 @@
 		<img src="/icons/favicon.svg" alt="" width="34" height="34" />
 		Home Turf
 	</a>
-	<!-- A short line each on a phone, where the three would not fit beside the name. -->
+	<!-- A short line each on a phone, where they would not fit beside the name. -->
 	<ul
-		class="flex min-w-0 flex-wrap justify-end gap-x-2 text-sm font-semibold text-ink-soft tabular-nums max-md:flex-col max-md:items-end max-md:text-xs md:[&>li+li]:before:mr-2 md:[&>li+li]:before:content-['·']"
+		class="flex min-w-0 flex-wrap justify-end gap-x-2 text-sm font-semibold text-ink-soft tabular-nums max-md:flex-col max-md:items-end max-md:text-xs/3.5 min-[374px]:shrink-0 min-[374px]:whitespace-nowrap md:[&>li+li]:before:mr-2 md:[&>li+li]:before:content-['·']"
 	>
 		<li><time datetime={date}>{dateFormat.format(new Date(date))}</time></li>
 		{#if zone}<li>Zone {zone}</li>{/if}
 		{#if soil}
-			<li title="Soil temperature on {soilDate}">
-				Soil {soil.temperature}{#if soilIsOld}&nbsp;· {soilDate}{/if}
+			<li>Soil {soil.temperature}, {formatDate(soil.date, date)}</li>
+			<li>
+				<!-- Open-Meteo's licence asks for this link wherever its data is shown. On a phone the area
+				     to tap reaches up over the lines above, which do nothing when tapped. -->
+				<a
+					href="https://open-meteo.com/"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="relative rounded-sm underline underline-offset-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:-bottom-1 max-md:after:h-11"
+				>
+					<span class="sr-only">Weather data by </span>Open-Meteo.com
+				</a>
 			</li>
 		{/if}
 	</ul>
@@ -56,7 +62,7 @@
 		<form method="POST" action={resolve('/(app)/logout')} bind:this={signOutForm} hidden></form>
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
-				class="flex min-h-11 min-w-11 shrink-0 items-center justify-end gap-1 rounded-md text-sm font-bold focus-visible:outline-3 focus-visible:outline-ring"
+				class="flex min-h-11 min-w-11 items-center justify-end gap-1 rounded-md text-sm font-bold focus-visible:outline-3 focus-visible:outline-ring max-[373px]:shrink-0"
 			>
 				<span class="max-w-24 truncate max-[374px]:max-w-10 md:max-w-48">{user.name}</span>
 				<ChevronDownIcon class="size-4 shrink-0" strokeWidth={3} aria-hidden="true" />

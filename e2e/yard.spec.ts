@@ -58,6 +58,20 @@ async function pointOutside(page: Page, zone: string) {
 	}, zone);
 }
 
+/** A point of the zone map, from its corner, that belongs to `zone`. */
+function pointInside(page: Page, zone: string) {
+	return page.getByTestId('zone-map').evaluate((map, zone) => {
+		const box = map.getBoundingClientRect();
+		for (let y = 10; y < box.height; y += 5) {
+			for (let x = 10; x < box.width; x += 5) {
+				const found = document.elementFromPoint(box.left + x, box.top + y);
+				if (found?.getAttribute('data-zone') === zone) return { x, y };
+			}
+		}
+		throw new Error(`No zone ${zone} on the map`);
+	}, zone);
+}
+
 test('the zone map suggests the zone at the yard, and a click on it chooses', async ({ page }) => {
 	await page.context().addCookies(session);
 	await page.goto('/setup/yard');
@@ -69,7 +83,9 @@ test('the zone map suggests the zone at the yard, and a click on it chooses', as
 	await page.getByRole('button', { name: /^Columbia, South Carolina/ }).click();
 	await expect(select).toHaveValue('8b');
 	await expect(page.getByText('Chosen zone: 8b')).toBeVisible();
-	await expect(page.getByText('This is not the official USDA Plant Hardiness')).toBeVisible();
+	const disclaimer = page.getByText('This is not the official USDA Plant Hardiness');
+	await expect(disclaimer).toBeVisible();
+	await expect(disclaimer).toHaveCSS('font-size', '16px');
 
 	const other = await pointOutside(page, '8b');
 	await page.mouse.click(other.x, other.y);
@@ -225,5 +241,13 @@ test('typed coordinates are read once typing stops, and offshore ones leave no z
 	await longitude.fill('-80.30');
 	await expect(select).toHaveValue('');
 	await page.clock.runFor(2000);
+	await expect(select).toHaveValue('11a');
+
+	// Clicked on the map, the zone it suggested is the person's own pick, which going offshore keeps.
+	await page.getByTestId('zone-map').scrollIntoViewIfNeeded();
+	await page.getByTestId('zone-map').click({ position: await pointInside(page, '11a') });
+	await longitude.fill('-60');
+	await page.clock.runFor(2000);
+	await expect(page.getByText('At your yard: zone')).toHaveCount(0);
 	await expect(select).toHaveValue('11a');
 });

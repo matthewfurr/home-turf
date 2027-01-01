@@ -1,10 +1,11 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import postgres from 'postgres';
 import { todayInZone } from '../src/lib/dates';
 import { databaseUrls } from './database';
 
-// The daily job ran before there was a yard, so these put the readings there themselves.
+// Setup saved a yard, whose readings came from the stub. These put readings of their own in place of
+// those, to say which day they are for.
 test.describe.configure({ mode: 'serial' });
 
 let sql: postgres.Sql;
@@ -38,30 +39,48 @@ test('the top bar shows no soil temperature without a reading', async ({ page })
 	await expect(page.getByRole('banner')).not.toContainText('Soil');
 });
 
-test('a recent reading is shown, with its date to hand', async ({ page }) => {
-	const date = await readingFrom(2);
-	await page.goto('/week');
-	const soil = page.getByRole('banner').getByRole('listitem').filter({ hasText: 'Soil' });
-	await expect(soil).toHaveText('Soil 58°F');
-	// A year other than this one is named too.
-	await expect(soil).toHaveAccessibleDescription(
-		new RegExp(`^Soil temperature on ${date}(, \\d{4})?$`)
-	);
-});
+for (const daysAgo of [0, 3]) {
+	test(`a reading of ${daysAgo} days ago is shown with its date`, async ({ page }) => {
+		const date = await readingFrom(daysAgo);
+		await page.goto('/week');
+		const soil = page.getByRole('banner').getByRole('listitem').filter({ hasText: 'Soil' });
+		// A year other than this one is named too.
+		await expect(soil).toHaveText(new RegExp(`^Soil 58°F, ${date}(, \\d{4})?$`));
+	});
+}
 
-test('an old reading says when it is from', async ({ page }) => {
-	const date = await readingFrom(3);
+const credit = { name: 'Weather data by Open-Meteo.com' };
+
+async function expectCredit(link: Locator) {
+	await expect(link).toHaveAttribute('href', 'https://open-meteo.com/');
+	await expect(link).toHaveAttribute('target', '_blank');
+	await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+}
+
+test('the reading is credited beside it, where a finger can reach on a phone', async ({ page }) => {
+	await readingFrom(1);
+	const link = page.getByRole('banner').getByRole('link', credit);
 	await page.goto('/week');
-	const soil = page.getByRole('banner').getByRole('listitem').filter({ hasText: 'Soil' });
-	await expect(soil).toHaveText(new RegExp(`^Soil 58°F\\s·\\s${date}(, \\d{4})?$`));
+	await expectCredit(link);
+
+	// On a phone the top bar is on the home screen.
+	await page.setViewportSize({ width: 375, height: 812 });
+	await page.goto('/home');
+	await expectCredit(link);
+	const tappable = await link.evaluate((element) => {
+		const { left, width, bottom } = element.getBoundingClientRect();
+		let height = 0;
+		for (let y = Math.ceil(bottom) + 10; y > 0; y--) {
+			if (document.elementFromPoint(left + width / 2, y) === element) height++;
+		}
+		return height;
+	});
+	expect(tappable).toBeGreaterThanOrEqual(44);
 	const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
 	expect(results.violations).toEqual([]);
 });
 
 test('the yard settings credit the weather data', async ({ page }) => {
 	await page.goto('/settings/yard');
-	const link = page.getByRole('link', { name: 'Weather data by Open-Meteo.com' });
-	await expect(link).toHaveAttribute('href', 'https://open-meteo.com/');
-	await expect(link).toHaveAttribute('target', '_blank');
-	await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+	await expectCredit(page.getByRole('main').getByRole('link', credit));
 });

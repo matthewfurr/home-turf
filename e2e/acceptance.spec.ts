@@ -122,7 +122,8 @@ test('a new install, from the owner to a finished task read back over the API', 
 
 	// The task is in This Week, due when the bloom is expected to end, and the event is in Calendar.
 	await openList(jo, 'Coming up');
-	await expect(row(jo, job)).toContainText(formatDate(bloomEnd, today));
+	// Whole, or 'Jan 1' would be found in 'Jan 10' too.
+	await expect(row(jo, job)).toContainText(new RegExp(`${formatDate(bloomEnd, today)}(?!\\d)`));
 	await openTool(jo, 'Calendar');
 	await expect(jo.getByRole('table').getByRole('link', { name: bloom }).first()).toBeVisible();
 	// The task is there too, on its first day, which can be in next month.

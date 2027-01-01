@@ -99,6 +99,10 @@ test('a search that is under way cannot be sent again', async ({ page }) => {
 	answer();
 	await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeEnabled();
 	await expect(page.getByText('Location data based on GeoNames')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Place search by Open-Meteo.com' })).toHaveAttribute(
+		'href',
+		'https://open-meteo.com/'
+	);
 	expect(searches).toBe(1);
 });
 

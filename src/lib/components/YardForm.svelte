@@ -224,7 +224,18 @@
 							</li>
 						{/each}
 					</ul>
-					<p class="mt-2 text-xs text-ink-soft">Location data based on GeoNames</p>
+					<p class="mt-2 text-xs text-ink-soft">
+						Location data based on GeoNames.
+						<!-- Padding makes it taller to tap without moving the lines. -->
+						<a
+							href="https://open-meteo.com/"
+							target="_blank"
+							rel="noopener noreferrer"
+							class="rounded-sm whitespace-nowrap underline underline-offset-2 focus-visible:outline-3 focus-visible:outline-ring max-md:py-[15px]"
+						>
+							Place search by Open-Meteo.com
+						</a>
+					</p>
 				</div>
 			{/if}
 
