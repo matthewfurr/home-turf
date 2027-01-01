@@ -52,10 +52,18 @@ describe('trigger', () => {
 	it('takes only whole days from 0 to 366', () => {
 		expect(accepts({ ...event, offsetDays: 0, beforeDays: 0, afterDays: 366 })).toBe(true);
 		for (const days of [-1, 1.5, 367]) {
-			expect(accepts({ ...event, offsetDays: days })).toBe(false);
 			expect(accepts({ ...milestone, beforeDays: days })).toBe(false);
 			expect(accepts({ ...after, minDays: days })).toBe(false);
 			expect(accepts({ ...whenever, restDays: days })).toBe(false);
+		}
+	});
+
+	it('takes an offset from its event of up to two years either way', () => {
+		for (const offsetDays of [-730, -1, 730]) {
+			expect(accepts({ ...event, offsetDays })).toBe(true);
+		}
+		for (const offsetDays of [-731, 1.5, 731]) {
+			expect(accepts({ ...event, offsetDays })).toBe(false);
 		}
 	});
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isMonthDay } from '../schemas/dates';
+import { offsetDays } from '../schemas/tasks';
 import { text } from '../schemas/text';
 import type { Watch } from './milestones';
 import type { Trigger } from './types';
@@ -22,7 +23,7 @@ export const trigger: z.ZodType<Trigger> = z.discriminatedUnion('kind', [
 		kind: z.literal('event'),
 		series: name,
 		edge: z.enum(['start', 'end']),
-		offsetDays: days,
+		offsetDays,
 		beforeDays: days,
 		afterDays: days
 	}),
