@@ -161,3 +161,7 @@ On every pull request and push to `main`, CI type-checks, lints, validates the d
 | `pnpm test:unit`        | Unit tests                                 |
 | `pnpm test:integration` | Integration tests (needs Postgres running) |
 | `pnpm test:e2e`         | End-to-end tests (downloads Chromium once) |
+
+### Releases
+
+Pushing a `v*` tag publishes the image to `ghcr.io/matthewfurr/home-turf`. `latest` follows the most recently published tag that is not a pre-release, so publish patches for older release lines with care.

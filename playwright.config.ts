@@ -16,7 +16,8 @@ const appEnv = (databaseUrl: string, appOrigin: string) => ({
 export default defineConfig({
 	testDir: 'e2e',
 	globalSetup: './e2e/global-setup.ts',
-	use: { baseURL: origin },
+	// The trace and screenshot of a failed test land in test-results/, which CI uploads.
+	use: { baseURL: origin, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
 	projects: [
 		{
 			// Creates the owner and the yard, and saves the session the `app` specs use, so it runs first.
@@ -29,6 +30,7 @@ export default defineConfig({
 				{
 					command: 'pnpm run build && pnpm run preview',
 					port: 4173,
+					timeout: 180_000, // The build counts against it, and the default is a minute.
 					env: appEnv(databaseUrls.shared, origin)
 				}
 			]
