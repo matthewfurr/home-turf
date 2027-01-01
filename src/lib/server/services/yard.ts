@@ -4,7 +4,7 @@ import { agroSample, rainReading, soilReading, yard } from '../db/schema';
 import { checkInput } from '../forms';
 import { ensureYardEvents } from './events';
 import { yardMoved } from './yard-moved';
-import { getYard, toYard, yardToday } from './yard-read';
+import { getYard, lockYard, samePlace, toYard, yardToday } from './yard-read';
 
 export { getYard, yardToday };
 
@@ -16,11 +16,10 @@ export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 	const values = { ...checkInput(yardInput, input), updatedAt: ctx.now };
 	const { saved, moved } = await ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
-		const before = await getYard(inTx);
-		const moved =
-			before?.latitude !== values.latitude ||
-			before.longitude !== values.longitude ||
-			before.timeZone !== values.timeZone;
+		// Locked, so that readings still being written for the old place are in before they are
+		// dropped.
+		const before = await lockYard(inTx);
+		const moved = !before || !samePlace(before, values);
 		if (moved) {
 			await tx.delete(soilReading);
 			await tx.delete(rainReading);

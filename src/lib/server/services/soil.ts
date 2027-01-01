@@ -1,12 +1,13 @@
 import { and, asc, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
 import { soilRange } from '../../schemas/soil';
+import type { Yard } from '../../schemas/yard';
 import { addDays, type PlainDate } from '../../dates';
 import type { Ctx } from '../context';
-import { rainReading, soilReading } from '../db/schema';
+import { soilReading } from '../db/schema';
 import { checkInput } from '../forms';
 import { fetchSoilHistory, fetchWeather, type SoilDay } from '../soil/open-meteo';
-import { storeRain } from './rain';
-import { getYard, yardToday } from './yard-read';
+import { latestRainDate, storeRain } from './rain';
+import { getYard, lockYard, samePlace, yardToday } from './yard-read';
 
 export const SOIL_DEPTH_CM = 6;
 
@@ -24,9 +25,10 @@ const atSoilDepth = and(
 
 /**
  * Fetches the soil temperature and rainfall of the days before today and stores them, replacing what
- * it had for those days. Rainfall is summed over months, so the first fetch goes back 92 days and
- * later ones a week. The forecast is returned and not stored, since it is out of date by the next
- * day. Null without a yard.
+ * it had for those days. A fetch goes back a week, or 92 days when there is no rain stored or the
+ * newest is more than a week old: rain is summed over months, so a gap would not do. The forecast is
+ * returned and not stored, since it is out of date by the next day. Null without a yard, and when
+ * the yard moved while the fetch was under way, which stores nothing.
  */
 export async function refreshWeather(
 	ctx: Ctx,
@@ -36,15 +38,18 @@ export async function refreshWeather(
 	if (!profile) return null;
 	const { latitude, longitude, timeZone } = profile;
 	const today = await yardToday(ctx, profile);
-	const pastDays = (await ctx.db.$count(rainReading)) ? 7 : 92;
+	const newest = await latestRainDate(ctx);
+	const pastDays = !newest || newest < addDays(today, -7) ? 92 : 7;
 
 	const { soil, soilForecast, rain } = await fetchWeather(
 		{ latitude, longitude, timeZone, today, pastDays },
 		fetchFn
 	);
-	await storeSoil(ctx, soil);
-	await storeRain(ctx, rain);
-	return { soilForecast };
+	const stored = await writeFor(ctx, profile, async (inTx) => {
+		await storeSoil(inTx, soil);
+		await storeRain(inTx, rain);
+	});
+	return stored ? { soilForecast } : null;
 }
 
 /**
@@ -52,7 +57,7 @@ export async function refreshWeather(
  * that there are past years to compare with. It does nothing once a reading more than 400 days old
  * is stored. The years are stored together at the end: if one of them fails nothing is kept, since
  * a part of them would pass for the whole and the rest would never be asked for again. Returns how
- * many days it stored: none without a yard.
+ * many days it stored: none without a yard, or when the yard moved meanwhile.
  */
 export async function backfillSoilHistory(ctx: Ctx, fetchFn?: typeof fetch): Promise<number> {
 	const profile = await getYard(ctx);
@@ -74,8 +79,27 @@ export async function backfillSoilHistory(ctx: Ctx, fetchFn?: typeof fetch): Pro
 		const got = await fetchSoilHistory({ latitude, longitude, timeZone, ...range }, fetchFn);
 		for (const day of got) days.set(day.date, day);
 	}
-	await storeSoil(ctx, [...days.values()]);
-	return days.size;
+	const stored = await writeFor(ctx, profile, (inTx) => storeSoil(inTx, [...days.values()]));
+	return stored ? days.size : 0;
+}
+
+/**
+ * Writes what was fetched for `place`, unless the yard has since been put somewhere else. A fetch
+ * takes long enough for that to happen, and the old place's readings would then outlast the ones
+ * dropped by the move. Says whether it wrote.
+ */
+async function writeFor(
+	ctx: Ctx,
+	place: Yard,
+	write: (inTx: Ctx) => Promise<void>
+): Promise<boolean> {
+	return ctx.db.transaction(async (tx) => {
+		const inTx = { ...ctx, db: tx };
+		const now = await lockYard(inTx);
+		if (!now || !samePlace(now, place)) return false;
+		await write(inTx);
+		return true;
+	});
 }
 
 async function storeSoil(ctx: Ctx, days: SoilDay[]): Promise<void> {

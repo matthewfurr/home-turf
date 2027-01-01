@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../context';
 import { agroSample, rainReading, soilReading, yard } from '../db/schema';
@@ -124,6 +125,34 @@ describe('when the yard is put somewhere else', () => {
 		await saveYard(t.ctx(), { ...ok, latitude: 35 });
 		expect(await t.db.$count(rainReading)).toBe(0);
 		expect(await t.db.$count(agroSample)).toBe(0);
+	});
+
+	it('waits for readings being written for the old place, then drops them too', async () => {
+		await saveYard(t.ctx(), ok);
+		let moving: Promise<unknown> | undefined;
+		// A writer, which holds the yard row while it writes.
+		await t.db.transaction(async (tx) => {
+			await tx.select().from(yard).for('update');
+			moving = saveYard(t.ctx(), { ...ok, latitude: 35 });
+			await vi.waitFor(async () => {
+				const waiting = await t.db.execute(
+					sql`select 1 from pg_stat_activity
+						where datname = current_database() and wait_event_type = 'Lock'`
+				);
+				expect(waiting).toHaveLength(1);
+			});
+			await tx.insert(soilReading).values({
+				date: '2027-03-14',
+				depthCm: 6,
+				source: 'open-meteo',
+				meanC: 12,
+				minC: 10,
+				maxC: 14,
+				fetchedAt: new Date()
+			});
+		});
+		await moving;
+		expect(await t.db.$count(soilReading)).toBe(0);
 	});
 
 	it('asks only once the save can be read', async () => {

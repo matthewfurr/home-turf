@@ -14,6 +14,22 @@ export async function getYard(ctx: Ctx): Promise<Yard | null> {
 }
 
 /**
+ * The yard, with its row locked until the transaction `ctx.db` is in ends. Saving the yard takes
+ * the lock before it drops a place's readings, and a writer of readings before it checks the place.
+ */
+export async function lockYard(ctx: Ctx): Promise<Yard | null> {
+	const [row] = await ctx.db.select().from(yard).where(eq(yard.id, 1)).for('update');
+	return row ? toYard(row) : null;
+}
+
+type Place = Pick<Yard, 'latitude' | 'longitude' | 'timeZone'>;
+
+/** Whether readings taken for one would be right for the other. */
+export function samePlace(a: Place, b: Place): boolean {
+	return a.latitude === b.latitude && a.longitude === b.longitude && a.timeZone === b.timeZone;
+}
+
+/**
  * Today where the yard is, or in UTC before there is a yard. A caller that has already loaded the
  * yard can pass it, to save reading it again.
  */

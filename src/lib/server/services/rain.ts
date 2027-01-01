@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { rainRange } from '../../schemas/rain';
 import { addDays, type PlainDate } from '../../dates';
 import type { Ctx } from '../context';
@@ -19,6 +19,17 @@ export async function storeRain(ctx: Ctx, days: RainDay[]): Promise<void> {
 			target: [rainReading.date, rainReading.source],
 			set: { totalMm: sql`excluded.total_mm`, fetchedAt: sql`excluded.fetched_at` }
 		});
+}
+
+/** The newest day there is a reading for. */
+export async function latestRainDate(ctx: Ctx): Promise<PlainDate | null> {
+	const [row] = await ctx.db
+		.select({ date: rainReading.date })
+		.from(rainReading)
+		.where(fromOpenMeteo)
+		.orderBy(desc(rainReading.date))
+		.limit(1);
+	return row?.date ?? null;
 }
 
 /** The readings from one day to another, both included, the earliest first. */

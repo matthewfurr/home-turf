@@ -3,7 +3,7 @@ import { addDays } from '../../dates';
 import { rainReading, soilReading } from '../db/schema';
 import { setupTestDb } from '../testing/db';
 import { forecast, weatherDown, weatherStub } from '../testing/soil';
-import { listRain } from './rain';
+import { listRain, storeRain } from './rain';
 import { backfillSoilHistory, latestSoil, listSoil, refreshWeather, SOIL_DEPTH_CM } from './soil';
 import { saveYard } from './yard';
 
@@ -166,5 +166,49 @@ describe('past soil temperature', () => {
 		const fetchFn = historyStub();
 		await backfillSoilHistory(t.ctx(), fetchFn);
 		expect(fetchFn).toHaveBeenCalledTimes(requests);
+	});
+});
+
+/** Open-Meteo answering only after the yard has been put somewhere else. */
+const movingStub = (answer: typeof fetch) =>
+	vi.fn<typeof fetch>(async (input, init) => {
+		await saveYard(t.ctx(), { ...yard, latitude: 35 });
+		return answer(input, init);
+	});
+
+describe('after a gap in the readings', () => {
+	it.each([
+		{ age: 1, pastDays: '7' },
+		{ age: 7, pastDays: '7' },
+		{ age: 8, pastDays: '92' },
+		{ age: 10, pastDays: '92' }
+	])('with the newest rain $age days old, asks for $pastDays days', async ({ age, pastDays }) => {
+		await t.db.delete(rainReading);
+		await storeRain(t.ctx(), [
+			{ date: addDays('2027-03-15', -30), totalMm: 1 },
+			{ date: addDays('2027-03-15', -age), totalMm: 1 }
+		]);
+		const fetchFn = weatherStub();
+		await refreshWeather(t.ctx(), fetchFn);
+		expect(new URL(fetchFn.mock.calls[0][0] as URL).searchParams.get('past_days')).toBe(pastDays);
+	});
+});
+
+describe('when the yard moves during a fetch', () => {
+	beforeEach(async () => {
+		await saveYard(t.ctx(), yard);
+		await t.db.delete(soilReading);
+		await t.db.delete(rainReading);
+	});
+
+	it('stores no soil or rain of the old place, and gives no forecast', async () => {
+		expect(await refreshWeather(t.ctx(), movingStub(weatherStub({ rainMm: 2 })))).toBeNull();
+		expect(await t.db.$count(soilReading)).toBe(0);
+		expect(await t.db.$count(rainReading)).toBe(0);
+	});
+
+	it('stores no past years of the old place', async () => {
+		expect(await backfillSoilHistory(t.ctx(), movingStub(historyStub()))).toBe(0);
+		expect(await t.db.$count(soilReading)).toBe(0);
 	});
 });
