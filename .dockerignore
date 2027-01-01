@@ -1,0 +1,28 @@
+# Only what the image build reads should reach it. Above all, no .env file.
+.env
+.env.*
+**/.env
+**/.env.*
+devenv.local.nix
+devenv.local.yaml
+
+# Database backups. Not every .sql file: drizzle/ holds the migrations.
+**/home-turf*.sql
+**/backup*.sql
+**/*.sql.part
+**/*.dump
+
+.git
+.github
+.devenv*
+.direnv
+.superpowers
+.impeccable
+.vscode
+.svelte-kit
+node_modules
+build
+test-results
+tmp
+docs
+e2e

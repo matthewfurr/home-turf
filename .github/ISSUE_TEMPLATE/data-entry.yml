@@ -1,0 +1,43 @@
+name: Data entry
+description: Add or correct an entry in the reference data
+labels: ['type:data']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write the entry in your own words. Do not copy or closely paraphrase text from an extension service, a book, a seed packet or any other source. Give the title of your source and a link to it so the facts can be checked.
+  - type: input
+    id: kind
+    attributes:
+      label: Kind
+      description: What sort of thing this is, for example a grass, a plant, a tree or a lawn job.
+    validations:
+      required: true
+  - type: textarea
+    id: entry
+    attributes:
+      label: Entry
+      description: The name and the facts to add or change, with units and the hardiness zones they apply to.
+    validations:
+      required: true
+  - type: input
+    id: source-title
+    attributes:
+      label: Source title
+      description: The title of the page or publication.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source link
+      placeholder: https://
+    validations:
+      required: true
+  - type: checkboxes
+    id: own-words
+    attributes:
+      label: Wording
+      options:
+        - label: The text above is in my own words.
+          required: true

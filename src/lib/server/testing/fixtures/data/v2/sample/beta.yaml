@@ -1,0 +1,6 @@
+slug: beta
+name: Beta
+rate: 20
+sources:
+  - title: Example source
+    url: https://example.com/beta

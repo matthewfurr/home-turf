@@ -1,0 +1,203 @@
+// Every table, for Drizzle and its migrations. Better Auth's are generated in their own file.
+import { sql } from 'drizzle-orm';
+import {
+	boolean,
+	check,
+	customType,
+	date,
+	doublePrecision,
+	foreignKey,
+	index,
+	integer,
+	jsonb,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	unique
+} from 'drizzle-orm/pg-core';
+import { user } from './auth.schema';
+
+export * from './auth.schema';
+
+/** An invitation to join the household. The token itself is never stored. */
+export const invite = pgTable('invite', {
+	id: text('id').primaryKey(),
+	tokenHash: text('token_hash').notNull().unique(),
+	createdBy: text('created_by')
+		.notNull()
+		.references(() => user.id),
+	expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+	acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+	// A removed member leaves the invite behind, as used.
+	acceptedBy: text('accepted_by').references(() => user.id, { onDelete: 'set null' })
+});
+
+/** The yard profile: one row, for the whole install. */
+export const yard = pgTable(
+	'yard',
+	{
+		id: integer('id').primaryKey(),
+		name: text('name').notNull(),
+		placeName: text('place_name').notNull(),
+		latitude: doublePrecision('latitude').notNull(),
+		longitude: doublePrecision('longitude').notNull(),
+		timeZone: text('time_zone').notNull(),
+		hardinessZone: text('hardiness_zone').notNull(),
+		// 'MM-DD': a day that comes round each year, so not a date column.
+		lastSpringFrost: text('last_spring_frost').notNull(),
+		firstFallFrost: text('first_fall_frost').notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull()
+	},
+	(table) => [check('yard_single_row', sql`${table.id} = 1`)]
+);
+
+/** A named place in the yard. An archived one is kept, for what points at it. */
+export const area = pgTable('area', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	kind: text('kind', { enum: ['lawn', 'bed', 'planting'] }).notNull(),
+	notes: text('notes').notNull(),
+	archivedAt: timestamp('archived_at', { withTimezone: true })
+});
+
+/** A span of days in the yard. The actual dates stay empty until someone confirms them. */
+export const event = pgTable(
+	'event',
+	{
+		id: text('id').primaryKey(),
+		kind: text('kind', { enum: ['last_spring_frost', 'first_fall_frost', 'custom'] }).notNull(),
+		title: text('title').notNull(),
+		subjectType: text('subject_type', { enum: ['yard', 'area'] }).notNull(),
+		subjectId: text('subject_id').references(() => area.id),
+		expectedStart: date('expected_start', { mode: 'string' }).notNull(),
+		expectedEnd: date('expected_end', { mode: 'string' }).notNull(),
+		actualStart: date('actual_start', { mode: 'string' }),
+		actualEnd: date('actual_end', { mode: 'string' }),
+		// The year a frost event is for. Events people add have none, so never clash below.
+		year: integer('year')
+	},
+	(table) => [
+		unique('event_kind_year').on(table.kind, table.year),
+		// What happened, or else what is expected, cannot end before it starts.
+		check(
+			'event_span_ordered',
+			sql`coalesce(${table.actualEnd}, ${table.expectedEnd}) >= coalesce(${table.actualStart}, ${table.expectedStart})`
+		)
+	]
+);
+
+/** One thing to do in the yard. */
+export const task = pgTable(
+	'task',
+	{
+		id: text('id').primaryKey(),
+		title: text('title').notNull(),
+		notes: text('notes').notNull(),
+		areaId: text('area_id').references(() => area.id),
+		dueStart: date('due_start', { mode: 'string' }).notNull(),
+		dueEnd: date('due_end', { mode: 'string' }).notNull(),
+		status: text('status', { enum: ['todo', 'done', 'skipped'] }).notNull(),
+		origin: text('origin', { enum: ['manual', 'rule', 'ai'] }).notNull(),
+		sourceUrl: text('source_url'),
+		// The anchor: an event's edge the window is worked out from. All four, or none.
+		anchorEventId: text('anchor_event_id').references(() => event.id),
+		anchorEdge: text('anchor_edge', { enum: ['start', 'end'] }),
+		anchorOffsetDays: integer('anchor_offset_days'),
+		anchorWindowDays: integer('anchor_window_days'),
+		// Rescheduled by hand, so it no longer moves with its event.
+		pinned: boolean('pinned').notNull().default(false),
+		completedOn: date('completed_on', { mode: 'string' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull()
+	},
+	(table) => [
+		check('task_window_ordered', sql`${table.dueEnd} >= ${table.dueStart}`),
+		check(
+			'task_anchor_whole',
+			sql`num_nonnulls(${table.anchorEventId}, ${table.anchorEdge}, ${table.anchorOffsetDays}, ${table.anchorWindowDays}) in (0, 4)`
+		),
+		index('task_anchor_event').on(table.anchorEventId),
+		index('task_due').on(table.dueStart)
+	]
+);
+
+/**
+ * A record that something was done. It copies what it needs of the actor and the task, so it still
+ * reads after either is gone.
+ */
+export const logEntry = pgTable(
+	'log_entry',
+	{
+		id: text('id').primaryKey(),
+		// Orders entries written at the same instant.
+		sequence: integer('sequence').generatedAlwaysAsIdentity(),
+		taskId: text('task_id').references(() => task.id, { onDelete: 'set null' }),
+		taskTitle: text('task_title').notNull(),
+		action: text('action', { enum: ['done', 'skipped', 'reopened'] }).notNull(),
+		actorType: text('actor_type', { enum: ['user', 'api_key', 'system'] }).notNull(),
+		actorId: text('actor_id'),
+		actorName: text('actor_name').notNull(),
+		occurredOn: date('occurred_on', { mode: 'string' }).notNull(),
+		details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull()
+	},
+	(table) => [index('log_entry_task').on(table.taskId)]
+);
+
+/** Soil temperature on one day, at one depth, as one source gave it. In degrees Celsius. */
+export const soilReading = pgTable(
+	'soil_reading',
+	{
+		date: date('date', { mode: 'string' }).notNull(),
+		depthCm: integer('depth_cm').notNull(),
+		source: text('source', { enum: ['open-meteo'] }).notNull(),
+		meanC: doublePrecision('mean_c').notNull(),
+		minC: doublePrecision('min_c').notNull(),
+		maxC: doublePrecision('max_c').notNull(),
+		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull()
+	},
+	(table) => [primaryKey({ columns: [table.date, table.depthCm, table.source] })]
+);
+
+// Drizzle's own jsonb parses what it reads a second time, which turns the text "12" into the number.
+const jsonValue = customType<{ data: unknown; driverData: unknown }>({
+	dataType: () => 'jsonb',
+	toDriver: (value) => JSON.stringify(value)
+});
+
+/** One piece of reference data: bundled with the app, or added by a user. Never deleted. */
+export const catalogEntry = pgTable(
+	'catalog_entry',
+	{
+		kind: text('kind').notNull(),
+		slug: text('slug').notNull(),
+		origin: text('origin', { enum: ['bundled', 'user'] }).notNull(),
+		data: jsonb('data').$type<Record<string, unknown>>().notNull(),
+		contentHash: text('content_hash').notNull(),
+		// A bundled entry whose file has gone. Records may still point at it.
+		retiredAt: timestamp('retired_at', { withTimezone: true })
+	},
+	(table) => [primaryKey({ columns: [table.kind, table.slug] })]
+);
+
+/** A household's own value for one field of a bundled entry. */
+export const catalogOverride = pgTable(
+	'catalog_override',
+	{
+		kind: text('kind').notNull(),
+		slug: text('slug').notNull(),
+		field: text('field').notNull(),
+		value: jsonValue('value').notNull(),
+		// The bundled field's value when the override was made, hashed.
+		baseHash: text('base_hash').notNull(),
+		// Set while the bundled value differs from that.
+		flaggedAt: timestamp('flagged_at', { withTimezone: true })
+	},
+	(table) => [
+		primaryKey({ columns: [table.kind, table.slug, table.field] }),
+		foreignKey({
+			columns: [table.kind, table.slug],
+			foreignColumns: [catalogEntry.kind, catalogEntry.slug]
+		})
+	]
+);

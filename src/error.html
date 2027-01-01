@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- For when not even +error.svelte can be shown, as with the database away. It looks the same, and
+     needs nothing but this file and the two images. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+		<title>Something went wrong · Home Turf</title>
+		<style>
+			* {
+				box-sizing: border-box;
+				margin: 0;
+			}
+			body {
+				display: grid;
+				place-items: center;
+				min-height: 100dvh;
+				padding: 16px;
+				background: #2d6630 url('/lawn/grass-dark.webp') 0 0 / 512px;
+				color: #2b2118;
+				font:
+					16px/1.5 ui-sans-serif,
+					system-ui,
+					-apple-system,
+					'Segoe UI',
+					sans-serif;
+			}
+			main {
+				width: 100%;
+				max-width: 384px;
+				padding: 24px;
+				border: 2px solid #2b2118;
+				border-radius: 12px;
+				background: #fdfcfa;
+				box-shadow: 0 6px 0 rgb(0 0 0 / 0.35);
+			}
+			.name {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				margin-bottom: 24px;
+				font-size: 20px;
+				font-weight: 800;
+			}
+			h1 {
+				font-size: 24px;
+				line-height: 1.25;
+			}
+			.status {
+				margin: 4px 0 24px;
+				color: #5d5548;
+				font-size: 14px;
+			}
+			a {
+				display: grid;
+				place-items: center;
+				min-height: 44px;
+				border: 2px solid #99730a;
+				border-radius: 8px;
+				background: #f6c945;
+				box-shadow: 0 3px 0 #99730a;
+				color: inherit;
+				font-weight: 700;
+				text-decoration: none;
+			}
+			a:focus-visible {
+				outline: 3px solid #2b2118;
+				outline-offset: 2px;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<p class="name">
+				<img src="/icons/favicon.svg" alt="" width="34" height="34" />
+				Home Turf
+			</p>
+			<h1>Something went wrong</h1>
+			<p>The app could not finish that. Try again in a moment.</p>
+			<p class="status">Error %sveltekit.status%</p>
+			<a href="/week">Go to This week</a>
+		</main>
+	</body>
+</html>

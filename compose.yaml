@@ -1,0 +1,41 @@
+# Self-hosting: see the README. The values come from .env, which is copied from .env.example.
+name: home-turf
+
+services:
+  db:
+    # Pinned to the major version: moving to a new one needs a dump and a restore.
+    image: postgres:19
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: home_turf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+    volumes:
+      # From Postgres 18 on, the image keeps its data in a versioned folder under this one.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the temporary server that sets up a new volume listens on a socket only.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'home_turf']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - '${BIND_ADDRESS:-0.0.0.0}:${PORT:-3000}:3000'
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/home_turf
+      ORIGIN: ${ORIGIN:?Set ORIGIN in .env to the address people open the app at}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env (openssl rand -base64 32)}
+      # Behind a reverse proxy only. An empty ADDRESS_HEADER is the same as none.
+      ADDRESS_HEADER: ${ADDRESS_HEADER:-}
+      XFF_DEPTH: ${XFF_DEPTH:-1}
+
+volumes:
+  db-data:

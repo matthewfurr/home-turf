@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<!-- sticker edge -->
+	<g fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round">
+		<rect x="8" y="10" width="40" height="49" rx="5" />
+		<path d="M20 15V9.5q0-6 8-6t8 6V15zM52.5 21.5l7 3-11.5 27-5.5 6v-9z" />
+	</g>
+	<!-- board -->
+	<rect x="8" y="10" width="40" height="49" rx="5" fill="#cf9150" />
+	<path d="M43.5 10H43a5 5 0 0 1 5 5v39a5 5 0 0 1-5 5H13a5 5 0 0 1-4.6-3H41q2.5 0 2.5-2.5z" fill="#a96d34" />
+	<path d="M10.7 20v14m0 5v9" fill="none" stroke="#e9b982" stroke-width="1.6" stroke-linecap="round" />
+	<!-- paper with a turned-up corner -->
+	<path d="M13 16h30v31l-8 8H13z" fill="#fff" />
+	<path d="M13 16h30v5H13z" fill="#e4dccb" />
+	<path d="M43 47v-8l-3 5.5-7 2V55h2z" fill="#ece5d7" />
+	<path d="M35 55v-6.5q0-1.5 1.5-1.5H43z" fill="#d8cdb8" />
+	<!-- jobs: two done, one to do -->
+	<g stroke="#2b2118" stroke-width="1.8" stroke-linejoin="round">
+		<rect x="16.5" y="23.5" width="6.5" height="6.5" rx="1.6" fill="#8fd67a" />
+		<rect x="16.5" y="33" width="6.5" height="6.5" rx="1.6" fill="#8fd67a" />
+		<rect x="16.5" y="42.5" width="6.5" height="6.5" rx="1.6" fill="#fff" />
+	</g>
+	<g fill="none" stroke="#2b2118" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M18 26.5l1.7 1.9 4-5.2M18 36l1.7 1.9 4-5.2" />
+	</g>
+	<g fill="none" stroke="#a79b88" stroke-width="2.2" stroke-linecap="round">
+		<path d="M27.5 26h11.5M27.5 35.5h8M27.5 45h5" />
+	</g>
+	<path d="M35 55v-6.5q0-1.5 1.5-1.5H43M13 16h30v31l-8 8H13z" fill="none" stroke="#2b2118" stroke-width="2" stroke-linejoin="round" />
+	<rect x="8" y="10" width="40" height="49" rx="5" fill="none" stroke="#2b2118" stroke-width="2.6" />
+	<!-- clip -->
+	<path d="M18 18v-5q0-2.5 2.5-2.5h1.7Q22.5 4 28 4t5.8 6.5h1.7q2.5 0 2.5 2.5v5z" fill="#f6c945" />
+	<path d="M18 18v-3.2h20V18z" fill="#cf9b17" />
+	<path d="M20.6 12.8h7.5M25 8.8q.6-2.2 2.6-2.4" fill="none" stroke="#fff3c4" stroke-width="1.7" stroke-linecap="round" />
+	<circle cx="28" cy="10" r="1.9" fill="#2b2118" />
+	<path d="M18 18v-5q0-2.5 2.5-2.5h1.7Q22.5 4 28 4t5.8 6.5h1.7q2.5 0 2.5 2.5v5z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<!-- pencil -->
+	<g transform="translate(49.5 40) rotate(22)">
+		<path d="M-3.8-13h7.6v22L0 18l-3.8-9z" fill="#f28c38" />
+		<path d="M1.3-13h2.5v22H1.3z" fill="#c9631a" />
+		<path d="M-2-11v18.5" fill="none" stroke="#ffc48c" stroke-width="1.4" stroke-linecap="round" />
+		<path d="M-3.8 9q1.9-1.8 3.8 0 1.9-1.8 3.8 0L0 18z" fill="#f7dfb8" />
+		<path d="M-1.6 14.2h3.2L0 18z" fill="#2b2118" />
+		<path d="M-3.8-13v-2.5q0-3 3.8-3t3.8 3v2.5z" fill="#f58fb0" />
+		<path d="M-3.8-13h7.6v3h-7.6z" fill="#c3ccd0" />
+		<path d="M-3.8-13h7.6m-7.6 3h7.6" fill="none" stroke="#2b2118" stroke-width="1.4" />
+		<path d="M-3.8-15.5q0-3 3.8-3t3.8 3V9L0 18l-3.8-9z" fill="none" stroke="#2b2118" stroke-width="2.4" stroke-linejoin="round" />
+	</g>
+</svg>

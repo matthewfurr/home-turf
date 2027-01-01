@@ -1,0 +1,17 @@
+# Package Managers
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+
+# Miscellaneous
+/static/
+/drizzle/
+
+# Design documents and tooling
+/docs/
+/.impeccable/
+
+# Test fixtures, some of them broken on purpose
+/src/lib/server/testing/fixtures/data/

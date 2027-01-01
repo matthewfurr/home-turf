@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<!-- sticker edge -->
+	<g fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round">
+		<path d="M12 28h40l7 11v16H5V39z" />
+		<path d="M10 15Q19 13 21 24q3-14 13-17 6 10 0 18 5-10 18-10 1 11-9 15H20Q9 27 10 15z" />
+	</g>
+	<!-- soil -->
+	<path d="M12 28h40l7 12H5z" fill="#6b4a2b" />
+	<path d="M12 28h40l2 3.5H10z" fill="#4c321a" />
+	<path d="M13 35h.01M27 37h.01M37 34.5h.01M51 36.5h.01M20 33h.01M44 37h.01" stroke="#a2754a" stroke-width="2.2" stroke-linecap="round" />
+	<path d="M12 28h40l7 12H5z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<!-- a carrot top, a lettuce and a seedling -->
+	<path d="M16 34q-.5-7-1.5-10M49 34q-.5-6 1-10" fill="none" stroke="#2b2118" stroke-width="5" stroke-linecap="round" />
+	<path d="M15.5 26.5Q8 25 7.5 16q8 .5 8 10.5zM15.5 25.5Q15.5 16 23 14.5q1.5 9-7.5 11z" fill="#6cbd58" stroke="#2b2118" stroke-width="2.2" stroke-linejoin="round" />
+	<path d="M49.5 26.5Q42 25 41.5 17q8 .5 8 9.5zM49.5 25.5q0-9 7.5-11 1.5 9-7.5 11z" fill="#6cbd58" stroke="#2b2118" stroke-width="2.2" stroke-linejoin="round" />
+	<path d="M16 34q-.5-7-1.5-10M49 34q-.5-6 1-10" fill="none" stroke="#8fd67a" stroke-width="2" stroke-linecap="round" />
+	<path d="M9.8 18q2.5 1 3.5 3M44 19q2 .8 3.2 2.8" fill="none" stroke="#c9efb4" stroke-width="1.5" stroke-linecap="round" />
+	<path d="M22 28q-3-6 2.5-9 0-7 7.5-8 7.5 1 7.5 8 5.5 3 2.5 9-3 8-10 8t-10-8z" fill="#8fd67a" stroke="#2b2118" stroke-width="2.4" stroke-linejoin="round" />
+	<path d="M41 28.5q-3 6.5-9 6.5t-9-6.5q4 3 9 3t9-3z" fill="#4a9c45" />
+	<path d="M32 34q-6-5-4.5-13.5M32 34q6-5 4.5-13.5M32 34V17" fill="none" stroke="#357a33" stroke-width="1.7" stroke-linecap="round" />
+	<path d="M27.5 17q1.3-2.5 3.7-2.8" fill="none" stroke="#e6fad9" stroke-width="1.7" stroke-linecap="round" />
+	<path d="M22 28q-3-6 2.5-9 0-7 7.5-8 7.5 1 7.5 8 5.5 3 2.5 9-3 8-10 8t-10-8z" fill="none" stroke="#2b2118" stroke-width="2.4" stroke-linejoin="round" />
+	<!-- boards -->
+	<path d="M5 40h54v16H5z" fill="#cf9150" />
+	<path d="M5 53h54v3H5zM5 46.5h54v2H5z" fill="#a96d34" />
+	<path d="M11 43h13M32 43h9M20 51h17" fill="none" stroke="#e9b982" stroke-width="1.6" stroke-linecap="round" />
+	<path d="M5 48h54" fill="none" stroke="#2b2118" stroke-width="1.8" />
+	<path d="M5 40h6v16H5zM53 40h6v16h-6z" fill="#b67a3f" stroke="#2b2118" stroke-width="1.8" />
+	<path d="M8 44h.01M8 52h.01M56 44h.01M56 52h.01" stroke="#2b2118" stroke-width="2" stroke-linecap="round" />
+	<path d="M5 40h54v16H5z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+</svg>

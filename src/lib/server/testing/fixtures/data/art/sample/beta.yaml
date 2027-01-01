@@ -1,0 +1,7 @@
+slug: beta
+name: beta
+rate: 1
+art: no-such-drawing
+sources:
+  - title: Example source
+    url: https://example.com/a

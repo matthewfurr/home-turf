@@ -1,0 +1,6 @@
+slug: gamma
+name: Gamma
+rate: 30
+sources:
+  - title: Example source
+    url: https://example.com/gamma

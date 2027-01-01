@@ -1,0 +1,3 @@
+# A household's own app: nothing here is for search engines.
+User-agent: *
+Disallow: /

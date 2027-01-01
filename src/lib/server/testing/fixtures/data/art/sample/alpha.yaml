@@ -1,0 +1,7 @@
+slug: alpha
+name: alpha
+rate: 1
+art: tool-week
+sources:
+  - title: Example source
+    url: https://example.com/a

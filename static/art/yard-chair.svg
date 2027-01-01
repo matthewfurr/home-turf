@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+	<!-- sticker edge -->
+	<g fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+		<path d="M24 14q20-13 40 0l-5 42 10 2v24l4 4H15l4-4V58l10-2z" />
+		<path d="M10 50h16v8H10zM62 50h28v8H62zM74 34h12v18H74z" />
+		<ellipse cx="46" cy="85" rx="38" ry="6" />
+	</g>
+	<!-- grass -->
+	<path d="M8 86q0-3 4-4l-1-6 6 4 3-6 4 6h44l4-6 3 6 6-4-1 6q5 1 5 4 0 5-8 5H16q-8 0-8-5z" fill="#58a84a" />
+	<path d="M9 88q38 3 77 0-2 3-9 3H16q-6 0-7-3z" fill="#357a33" />
+	<path d="M8 86q0-3 4-4l-1-6 6 4 3-6 4 6h44l4-6 3 6 6-4-1 6q5 1 5 4 0 5-8 5H16q-8 0-8-5z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<path d="M20 70h48v12H20z" fill="#24592a" />
+	<!-- back slats -->
+	<g stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round">
+		<path d="M29 58L23.5 17q3-3.5 8-5.5L35 58z" fill="#f6c945" />
+		<path d="M35 58l-3.5-46.5Q36 9 40.3 8.5L41 58z" fill="#fbd968" />
+		<path d="M41 58l-.7-49.5q3.7-.6 7.4 0L47 58z" fill="#f6c945" />
+		<path d="M47 58l.7-49.5q4.3.5 8.8 3L53 58z" fill="#f0bd2d" />
+		<path d="M53 58l3.5-46.5q5 2 8 5.5L59 58z" fill="#dba41c" />
+	</g>
+	<path d="M27.5 19l2.5 19M36 14.5l1.2 15M44 13v12" fill="none" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" />
+	<path d="M27 42.5q17-4 34 0l-.7 5q-16.3-4-32.6 0z" fill="#cf9b17" stroke="#2b2118" stroke-width="2.4" stroke-linejoin="round" />
+	<!-- legs, seat and arms -->
+	<path d="M16 56h7v26h-7zM65 56h7v26h-7z" fill="#dba41c" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<path d="M27 58h34l5 9H22z" fill="#fbd968" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<path d="M25.5 61.5h37" fill="none" stroke="#a8800c" stroke-width="1.8" />
+	<path d="M22 67h44v7H22z" fill="#dba41c" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<path d="M10 50h17v7H10q-2 0-2-3.5T10 50zM61 50h28q2 0 2 3.5T89 57H61z" fill="#f6c945" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<path d="M12.5 52.7h9M64 52.7h12" fill="none" stroke="#fff3c4" stroke-width="1.7" stroke-linecap="round" />
+	<!-- a cold drink on the arm -->
+	<path d="M84 35l3.5-8" fill="none" stroke="#2b2118" stroke-width="4.6" stroke-linecap="round" />
+	<path d="M84 35l3.5-8" fill="none" stroke="#f58fb0" stroke-width="2" stroke-linecap="round" />
+	<path d="M75 34h13l-1.5 16h-10z" fill="#e9f8fc" />
+	<path d="M75.5 39h12l-1 11h-10z" fill="#f9dd74" />
+	<path d="M83.5 39h4l-1 11h-4z" fill="#e8b93a" />
+	<path d="M78 42l3-1 .8 3-3 1z" fill="#fff" />
+	<path d="M75 34h13l-1.5 16h-10z" fill="none" stroke="#2b2118" stroke-width="2.4" stroke-linejoin="round" />
+	<circle cx="75" cy="35" r="4.4" fill="#fbd968" stroke="#2b2118" stroke-width="2" />
+	<path d="M75 32.5v5M72.5 35h5" stroke="#fff" stroke-width="1.2" stroke-linecap="round" />
+</svg>

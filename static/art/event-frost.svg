@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+	<defs>
+		<clipPath id="leaf"><path d="M8 57Q4 30 20 17 33 6 56 7 59 31 47 44 33 58 14 52z" /></clipPath>
+	</defs>
+	<!-- sticker edge -->
+	<path d="M8 57Q4 30 20 17 33 6 56 7 59 31 47 44 33 58 14 52z" fill="#fff" stroke="#fff" stroke-width="7" stroke-linejoin="round" />
+	<path d="M38.5 40L38.5 22.5M38.5 30.4L33 26.1M38.5 30.4L44 26.1M38.5 40L53.7 31.2M46.8 35.2L47.8 28.3M46.8 35.2L53.3 37.8M38.5 40L53.7 48.8M46.8 44.8L53.3 42.2M46.8 44.8L47.8 51.7M38.5 40L38.5 57.5M38.5 49.6L44 53.9M38.5 49.6L33 53.9M38.5 40L23.3 48.8M30.2 44.8L29.2 51.7M30.2 44.8L23.7 42.2M38.5 40L23.3 31.2M30.2 35.2L23.7 37.8M30.2 35.2L29.2 28.3" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+	<!-- a leaf, white with frost along its upper edge -->
+	<g clip-path="url(#leaf)">
+		<path d="M0 0h64v64H0z" fill="#58a84a" />
+		<path d="M14 52Q30 32 56 7q6 24-9 37T14 52z" fill="#3f8f3c" />
+		<path d="M0 46Q4 28 19 16T60 4V-4H-4v50z" fill="#d9f1f8" />
+		<path d="M4 41q3-1 4-5 3 1 4.5-3.5 3 .5 4-4 3.5 1 4.5-4 4 1 5-3.5 4 1 5.5-3.5 4 1 6-2.5 4 1 6-2.5 4 .5 6-2 4 .5 8-1.5l-3-8L16 8 0 30z" fill="#e9f8fc" />
+	</g>
+	<path d="M8 57Q22 36 47 16M19.5 42.5L18 30M28 33l-1-11M19.5 42.5l10 1M36 25l-.5-9" fill="none" stroke="#24592a" stroke-width="2" stroke-linecap="round" />
+	<path d="M8 57Q4 30 20 17 33 6 56 7 59 31 47 44 33 58 14 52z" fill="none" stroke="#2b2118" stroke-width="2.6" stroke-linejoin="round" />
+	<path d="M13 30q3-5 8-8.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" />
+	<!-- snowflake -->
+	<path d="M38.5 40L38.5 22.5M38.5 30.4L33 26.1M38.5 30.4L44 26.1M38.5 40L53.7 31.2M46.8 35.2L47.8 28.3M46.8 35.2L53.3 37.8M38.5 40L53.7 48.8M46.8 44.8L53.3 42.2M46.8 44.8L47.8 51.7M38.5 40L38.5 57.5M38.5 49.6L44 53.9M38.5 49.6L33 53.9M38.5 40L23.3 48.8M30.2 44.8L29.2 51.7M30.2 44.8L23.7 42.2M38.5 40L23.3 31.2M30.2 35.2L23.7 37.8M30.2 35.2L29.2 28.3" fill="none" stroke="#2b2118" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round" />
+	<path d="M38.5 40L38.5 22.5M38.5 30.4L33 26.1M38.5 30.4L44 26.1M38.5 40L53.7 31.2M46.8 35.2L47.8 28.3M46.8 35.2L53.3 37.8M38.5 40L53.7 48.8M46.8 44.8L53.3 42.2M46.8 44.8L47.8 51.7M38.5 40L38.5 57.5M38.5 49.6L44 53.9M38.5 49.6L33 53.9M38.5 40L23.3 48.8M30.2 44.8L29.2 51.7M30.2 44.8L23.7 42.2M38.5 40L23.3 31.2M30.2 35.2L23.7 37.8M30.2 35.2L29.2 28.3" fill="none" stroke="#a8dcec" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+	<path d="M38.5 40L38.5 22.5M38.5 30.4L33 26.1M38.5 30.4L44 26.1M38.5 40L53.7 31.2M46.8 35.2L47.8 28.3M46.8 35.2L53.3 37.8M38.5 40L53.7 48.8M46.8 44.8L53.3 42.2M46.8 44.8L47.8 51.7M38.5 40L38.5 57.5M38.5 49.6L44 53.9M38.5 49.6L33 53.9M38.5 40L23.3 48.8M30.2 44.8L29.2 51.7M30.2 44.8L23.7 42.2M38.5 40L23.3 31.2M30.2 35.2L23.7 37.8M30.2 35.2L29.2 28.3" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

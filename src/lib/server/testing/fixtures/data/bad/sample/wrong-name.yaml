@@ -1,0 +1,6 @@
+slug: other
+name: Other
+rate: 10
+sources:
+  - title: Example source
+    url: https://example.com/other

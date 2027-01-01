@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Turf: desktop direction sketch</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: #f5f5f7; color: #1d1d1f; padding: 2rem; line-height: 1.5; }
+  .sketch-title { font-size: 1.5rem; font-weight: 600; margin-bottom: 0.5rem; }
+  .sketch-note { color: #55555c; margin-bottom: 1.5rem; max-width: 70ch; }
+</style>
+</head>
+<body>
+<h1 class="sketch-title">Home Turf: desktop direction sketch</h1>
+<p class="sketch-note">Agreed direction from the 2026-12-31 design session. It shows intent, not final styling. The owner's refinements in section 7.5 of the design document take priority: a quieter off-white, more detailed drawings, and a textured lawn with changing mowing patterns.</p>
+
+<!-- Shared drawings, reused by the launcher, the task list and the phone -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-week" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="9" y="8" width="30" height="34" rx="4" fill="#fdf9ee"/><rect x="18" y="4" width="12" height="8" rx="3" fill="#f6c945"/>
+      <path d="M15 22l3 3 5-6M27 23h7M15 32l3 3 5-6M27 33h7" fill="none"/></g></symbol>
+    <symbol id="i-cal" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="7" y="9" width="34" height="32" rx="4" fill="#fdf9ee"/><path d="M7 13a4 4 0 0 1 4-4h26a4 4 0 0 1 4 4v5H7z" fill="#e2703a"/>
+      <path d="M16 5v8M32 5v8" fill="none"/><rect x="14" y="24" width="7" height="7" rx="1.5" fill="#7cc36a"/><rect x="27" y="30" width="7" height="7" rx="1.5" fill="#f6c945"/></g></symbol>
+    <symbol id="i-beds" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="6" y="6" width="36" height="36" rx="4" fill="#c98a4b"/><rect x="11" y="11" width="26" height="26" rx="2" fill="#6b4a2b"/>
+      <path d="M24 11v26M11 24h26" fill="none" stroke="#c98a4b" stroke-width="2"/>
+      <circle cx="17.5" cy="17.5" r="3.5" fill="#7cc36a"/><circle cx="30.5" cy="17.5" r="3.5" fill="#7cc36a"/><circle cx="17.5" cy="30.5" r="3.5" fill="#7cc36a"/><circle cx="30.5" cy="30.5" r="3.5" fill="#f08a8a"/></g></symbol>
+    <symbol id="i-lawn" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <ellipse cx="24" cy="40" rx="18" ry="4" fill="#8a5a33"/>
+      <path d="M14 40c-1-10 1-18 4-24 1 8 2 16 2 24z" fill="#9bd77f"/><path d="M28 40c0-10 2-18 6-24 0 8-1 16-1 24z" fill="#9bd77f"/><path d="M21 40c-1-14 1-26 3-32 2 6 4 18 3 32z" fill="#58a84a"/></g></symbol>
+    <symbol id="i-plants" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="21" y="28" width="6" height="15" rx="2" fill="#8a5a33"/><circle cx="24" cy="18" r="13" fill="#58a84a"/>
+      <path d="M16 15c2-4 5-5 8-5" fill="none" stroke="#c9efb4"/><circle cx="30" cy="21" r="2.6" fill="#f08a8a"/><circle cx="19" cy="23" r="2.6" fill="#f08a8a"/></g></symbol>
+    <symbol id="i-products" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M13 11h22l4 29a2.5 2.5 0 0 1-2.5 3h-25A2.5 2.5 0 0 1 9 40z" fill="#fdf9ee"/><rect x="12" y="5" width="24" height="7" rx="2.5" fill="#f6c945"/>
+      <path d="M24 36c-6-2-7-9-2-14 6 3 8 10 2 14z" fill="#58a84a"/></g></symbol>
+    <symbol id="i-ask" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M8 12a5 5 0 0 1 5-5h22a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5H23l-9 8v-8h-1a5 5 0 0 1-5-5z" fill="#fdf9ee"/>
+      <path d="M24 11l2.6 6.4L33 20l-6.4 2.6L24 29l-2.6-6.4L15 20l6.4-2.6z" fill="#f6c945"/></g></symbol>
+    <symbol id="i-flower" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <circle cx="24" cy="15" r="7.5" fill="#f58fb0"/><circle cx="32.6" cy="21.2" r="7.5" fill="#f58fb0"/><circle cx="29.3" cy="31.3" r="7.5" fill="#f58fb0"/><circle cx="18.7" cy="31.3" r="7.5" fill="#f58fb0"/><circle cx="15.4" cy="21.2" r="7.5" fill="#f58fb0"/>
+      <circle cx="24" cy="24" r="5.5" fill="#f6c945"/></g></symbol>
+    <symbol id="i-carrot" viewBox="0 0 48 48"><g stroke="#2b2118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M24 20c-4-4-5-9-3-14 3 3 4 8 3 14zM24 20c0-6 2-11 6-13 1 5-1 10-6 13zM24 20c-3-3-8-4-12-2 3 3 8 4 12 2z" fill="#58a84a"/>
+      <path d="M24 45c-6-8-9-16-8-25h16c1 9-2 17-8 25z" fill="#f28c38"/><path d="M19 28h4M25 34h3" fill="none"/></g></symbol>
+  </defs>
+</svg>
+
+<style>
+  .hd { --ink: #2b2118; --cream: #fdf9ee; --tan: #efe7d2; --line: #d3c8ab; --muted: #5c5344;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); font-size: 14px; line-height: 1.45; text-align: left; }
+  .hd-desk { border-radius: 14px; overflow: hidden; border: 2px solid var(--ink);
+             background: repeating-linear-gradient(90deg, #2f6b34 0 72px, #2a6130 72px 144px); }
+  .hd-top { background: var(--tan); border-bottom: 2px solid var(--ink); display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; gap: 16px; }
+  .hd-logo { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 16px; }
+  .hd-logo svg { width: 24px; height: 24px; }
+  .hd-topmeta { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .hd-row { display: flex; align-items: flex-start; }
+
+  /* launcher */
+  .hd-dock { width: 104px; flex-shrink: 0; padding: 16px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .hd-app { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 13px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); cursor: pointer; }
+  .hd-app svg { width: 46px; height: 46px; filter: drop-shadow(0 3px 0 rgba(0,0,0,0.25)); }
+  .hd-app:hover { background: rgba(0,0,0,0.18); }
+  .hd-app.on { background: rgba(0,0,0,0.3); }
+
+  /* window */
+  .hd-win { flex: 1; min-width: 0; margin: 16px 16px 16px 4px; background: var(--cream); border: 2px solid var(--ink); border-radius: 10px; box-shadow: 0 6px 0 rgba(0,0,0,0.3); overflow: hidden; }
+  .hd-bar { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 2px solid var(--line); background: var(--tan); }
+  .hd-bar .hd-t { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; }
+  .hd-bar .hd-t svg { width: 22px; height: 22px; }
+  .hd-bar .hd-ctl { color: var(--muted); font-size: 15px; letter-spacing: 8px; }
+  .hd-inner { display: flex; }
+  .hd-side { width: 170px; flex-shrink: 0; border-right: 2px solid var(--line); padding: 14px 10px; }
+  .hd-side .hd-h { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding: 8px 10px 4px; }
+  .hd-side .hd-nav { padding: 8px 10px; border-radius: 6px; font-weight: 600; display: flex; justify-content: space-between; }
+  .hd-side .hd-nav.on { background: var(--tan); border: 1.5px solid var(--line); }
+  .hd-side .hd-n { color: var(--muted); font-weight: 700; }
+  .hd-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink); margin-right: 8px; }
+  .hd-main { flex: 1; min-width: 0; padding: 20px 22px 24px; display: flex; gap: 22px; flex-wrap: wrap; }
+  .hd-col { flex: 1 1 340px; min-width: 0; }
+  .hd-h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+  .hd-meta { color: var(--muted); font-weight: 600; margin: 4px 0 16px; }
+  .hd-alert { background: #fff1bf; border: 2px solid var(--ink); border-radius: 8px; padding: 10px 14px; font-weight: 600; color: #4a3800; margin-bottom: 16px; }
+  .hd-task { display: flex; align-items: center; gap: 12px; background: #fff; border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .hd-task svg { width: 40px; height: 40px; flex-shrink: 0; }
+  .hd-task .hd-x { flex: 1; min-width: 0; }
+  .hd-task .hd-tt { font-weight: 700; font-size: 15px; }
+  .hd-task .hd-td { color: var(--muted); font-size: 13px; }
+  .hd-chip { display: inline-block; font-size: 12px; font-weight: 700; border: 1.5px solid var(--ink); border-radius: 999px; padding: 1px 9px; margin-right: 6px; background: var(--tan); }
+
+  /* the buttons */
+  .hd-btn { --face: #fff; --edge: #b9ac8a; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 700; font-size: 14px; color: var(--ink);
+            padding: 9px 16px; border-radius: 8px; border: 2px solid var(--edge); background: var(--face); box-shadow: 0 4px 0 var(--edge);
+            cursor: pointer; transition: transform 0.06s ease, box-shadow 0.06s ease; white-space: nowrap; }
+  .hd-btn:hover { transform: translateY(-1px); box-shadow: 0 5px 0 var(--edge); }
+  .hd-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
+  .hd-btn.primary { --face: #f6c945; --edge: #a8800c; }
+  .hd-btn.go { --face: #8fd67a; --edge: #3f8a35; }
+  .hd-btn.sm { padding: 6px 12px; font-size: 13px; }
+
+  /* plant card */
+  .hd-plant { flex: 0 1 290px; background: #fff; border: 2px solid var(--ink); border-radius: 12px; padding: 16px; box-shadow: 0 5px 0 var(--line); }
+  .hd-plant .hd-art { background: #e3f3d8; border: 2px solid var(--line); border-radius: 10px; display: flex; justify-content: center; padding: 8px; }
+  .hd-plant .hd-art svg { width: 100%; max-width: 210px; height: auto; }
+  .hd-plant .hd-pn { font-weight: 800; font-size: 18px; margin-top: 12px; }
+  .hd-plant .hd-pd { color: var(--muted); font-size: 13px; }
+  .hd-bloom { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin: 12px 0 4px; }
+  .hd-bloom span { height: 12px; border-radius: 3px; background: var(--tan); border: 1.5px solid var(--line); }
+  .hd-bloom span.b { background: #f58fb0; border-color: var(--ink); }
+  .hd-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-size: 12px; color: var(--muted); font-weight: 700; text-align: center; }
+  .hd-acts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+  /* phone */
+  .hd-phonewrap { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin-top: 28px; }
+  .hd-phone { width: 250px; flex-shrink: 0; border: 3px solid var(--ink); border-radius: 30px; overflow: hidden;
+              background: repeating-linear-gradient(90deg, #2f6b34 0 50px, #2a6130 50px 100px); padding: 18px 12px 20px; }
+  .hd-phone .hd-pt { color: #fff; font-weight: 800; font-size: 16px; text-align: center; margin-bottom: 4px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+  .hd-phone .hd-ps { color: #fff; font-weight: 600; font-size: 12px; text-align: center; margin-bottom: 12px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+  .hd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .hd-grid .hd-app { padding: 8px 2px; font-size: 12px; }
+  .hd-grid .hd-app svg { width: 42px; height: 42px; }
+  .hd-note { flex: 1 1 320px; font-size: 14px; color: var(--ink); }
+  .hd-note b { font-weight: 700; }
+  .hd-note li { margin: 6px 0 6px 18px; }
+</style>
+
+<div class="hd">
+  <div class="hd-desk">
+    <div class="hd-top">
+      <div class="hd-logo"><svg><use href="#i-lawn"/></svg>Home Turf</div>
+      <div class="hd-topmeta">Sat, Apr 12 · Zone 8a · Soil 58°F</div>
+    </div>
+
+    <div class="hd-row">
+      <div class="hd-dock">
+        <div class="hd-app on"><svg><use href="#i-week"/></svg>This week</div>
+        <div class="hd-app"><svg><use href="#i-cal"/></svg>Calendar</div>
+        <div class="hd-app"><svg><use href="#i-beds"/></svg>Beds</div>
+        <div class="hd-app"><svg><use href="#i-lawn"/></svg>Lawn</div>
+        <div class="hd-app"><svg><use href="#i-plants"/></svg>Plants</div>
+        <div class="hd-app"><svg><use href="#i-products"/></svg>Products</div>
+        <div class="hd-app"><svg><use href="#i-ask"/></svg>Ask</div>
+      </div>
+
+      <div class="hd-win">
+        <div class="hd-bar">
+          <div class="hd-t"><svg><use href="#i-week"/></svg>This week ▾</div>
+          <div class="hd-ctl">▢✕</div>
+        </div>
+        <div class="hd-inner">
+          <div class="hd-side">
+            <div class="hd-nav on"><span>Due now</span><span class="hd-n">3</span></div>
+            <div class="hd-nav"><span>Coming up</span><span class="hd-n">7</span></div>
+            <div class="hd-nav"><span>Done</span><span class="hd-n">12</span></div>
+            <div class="hd-h">Areas</div>
+            <div class="hd-nav"><span><i class="hd-dot" style="background:#8fd67a"></i>Lawn</span></div>
+            <div class="hd-nav"><span><i class="hd-dot" style="background:#f6c945"></i>Beds</span></div>
+            <div class="hd-nav"><span><i class="hd-dot" style="background:#f58fb0"></i>Plants</span></div>
+          </div>
+
+          <div class="hd-main">
+            <div class="hd-col">
+              <div class="hd-h1">This week in your yard</div>
+              <div class="hd-meta">April 12–18 · 3 things to do</div>
+              <div class="hd-alert">Pre-emergent window is open. Soil reached 55°F on April 9.</div>
+
+              <div class="hd-task">
+                <svg><use href="#i-products"/></svg>
+                <div class="hd-x"><div class="hd-tt">Apply Milorganite to the back lawn</div><div class="hd-td"><span class="hd-chip">Lawn</span>64 lb (2 bags) for 5,000 sq ft · Saturday</div></div>
+                <button type="button" class="hd-btn go sm">Done</button>
+              </div>
+              <div class="hd-task">
+                <svg><use href="#i-flower"/></svg>
+                <div class="hd-x"><div class="hd-tt">Trim the camellia in the front bed</div><div class="hd-td"><span class="hd-chip">Plants</span>AI-suggested · this week</div></div>
+                <button type="button" class="hd-btn go sm">Done</button>
+              </div>
+              <div class="hd-task">
+                <svg><use href="#i-carrot"/></svg>
+                <div class="hd-x"><div class="hd-tt">Sow carrots in Bed 2</div><div class="hd-td"><span class="hd-chip">Beds</span>Squares C1–C2 · 16 per square · Wednesday</div></div>
+                <button type="button" class="hd-btn go sm">Done</button>
+              </div>
+
+              <div class="hd-acts">
+                <button type="button" class="hd-btn primary">Add a task</button>
+                <button type="button" class="hd-btn">Open calendar</button>
+              </div>
+            </div>
+
+            <div class="hd-plant">
+              <div class="hd-art">
+                <svg viewBox="0 0 220 200" role="img" aria-label="Drawing of a camellia shrub in bloom">
+                  <ellipse cx="110" cy="184" rx="72" ry="9" fill="#2b2118" opacity="0.15"/>
+                  <path d="M100 186c2-14 2-26 0-38h20c-2 12-2 24 0 38z" fill="#8a5a33" stroke="#2b2118" stroke-width="3" stroke-linejoin="round"/>
+                  <g fill="#2b2118" stroke="#2b2118" stroke-width="6"><circle cx="70" cy="110" r="38"/><circle cx="110" cy="78" r="46"/><circle cx="152" cy="106" r="40"/><circle cx="110" cy="124" r="44"/></g>
+                  <g fill="#3f8f45"><circle cx="70" cy="110" r="38"/><circle cx="110" cy="78" r="46"/><circle cx="152" cy="106" r="40"/><circle cx="110" cy="124" r="44"/></g>
+                  <g fill="#6fbf5e"><ellipse cx="84" cy="62" rx="12" ry="5" transform="rotate(-30 84 62)"/><ellipse cx="150" cy="84" rx="11" ry="5" transform="rotate(25 150 84)"/><ellipse cx="62" cy="128" rx="11" ry="5" transform="rotate(20 62 128)"/><ellipse cx="124" cy="146" rx="12" ry="5" transform="rotate(-15 124 146)"/></g>
+                  <use href="#i-flower" x="46" y="78" width="40" height="40"/>
+                  <use href="#i-flower" x="92" y="40" width="44" height="44"/>
+                  <use href="#i-flower" x="134" y="92" width="38" height="38"/>
+                  <use href="#i-flower" x="92" y="108" width="34" height="34"/>
+                  <use href="#i-flower" x="146" y="52" width="28" height="28"/>
+                </svg>
+              </div>
+              <div class="hd-pn">Camellia japonica</div>
+              <div class="hd-pd">Front bed · expected bloom January to April</div>
+              <div class="hd-bloom"><span class="b"></span><span class="b"></span><span class="b"></span><span class="b"></span><span></span><span></span></div>
+              <div class="hd-months"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span></div>
+              <div class="hd-acts">
+                <button type="button" class="hd-btn primary">Finished blooming</button>
+                <button type="button" class="hd-btn">Ask about it</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hd-phonewrap">
+    <div class="hd-phone">
+      <div class="hd-pt">Home Turf</div>
+      <div class="hd-ps">3 things to do this week</div>
+      <div class="hd-grid">
+        <div class="hd-app"><svg><use href="#i-week"/></svg>This week</div>
+        <div class="hd-app"><svg><use href="#i-cal"/></svg>Calendar</div>
+        <div class="hd-app"><svg><use href="#i-beds"/></svg>Beds</div>
+        <div class="hd-app"><svg><use href="#i-lawn"/></svg>Lawn</div>
+        <div class="hd-app"><svg><use href="#i-plants"/></svg>Plants</div>
+        <div class="hd-app"><svg><use href="#i-products"/></svg>Products</div>
+        <div class="hd-app"><svg><use href="#i-ask"/></svg>Ask</div>
+      </div>
+    </div>
+    <div class="hd-note">
+      <p><b>On a phone</b> the launcher becomes a home screen of icons, and each tool opens full screen with a back button.</p>
+      <ul>
+        <li><b>Launcher:</b> one icon per tool, drawn in the same outlined style.</li>
+        <li><b>Buttons:</b> a solid lower edge that presses down when clicked. Yellow for the main action, green for "done", white for everything else.</li>
+        <li><b>Drawings:</b> each plant, crop and product type gets a sticker-style drawing. The camellia above is the kind of thing I mean.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+
+</body>
+</html>
