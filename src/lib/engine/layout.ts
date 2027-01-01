@@ -1,10 +1,12 @@
 /** Lays a program's steps out into dated occurrences, from what has happened so far. */
 import { addDays, diffDays, monthDayInYear, type PlainDate } from '../dates';
+import { runChecks } from './checks';
 import { seriesFor } from './triggers';
 import type {
 	Basis,
 	LayoutInput,
 	LayoutResult,
+	LineIn,
 	LineOut,
 	OccurrenceIn,
 	OccurrenceOut,
@@ -50,7 +52,70 @@ export function layOut(input: LayoutInput): LayoutResult {
 			placed.set(step.id, { step, out: latest, stored: before });
 		}
 	}
-	return { occurrences, undated, totals: [] };
+	return { ...checkLines(occurrences, input), undated };
+}
+
+/** The occurrences with each line checked against the rules, and what each limit has come to. */
+function checkLines(
+	occurrences: OccurrenceOut[],
+	input: LayoutInput
+): Pick<LayoutResult, 'occurrences' | 'totals'> {
+	const { steps, entries, rules, choices, moduleFindings, season } = input;
+	const states = new Map<LineOut, 'todo' | 'done'>();
+	for (const out of occurrences) {
+		const stored = input.occurrences.find(
+			(o) => o.stepId === out.stepId && o.number === out.number
+		);
+		const mayStillGoDown = !out.remove && (!stored || stored.state === 'open');
+		for (const line of out.lines) {
+			if (stored?.lines.some((l) => l.state === 'done' && isSameLine(l, line))) {
+				states.set(line, 'done');
+			} else if (mayStillGoDown) {
+				states.set(line, 'todo');
+			}
+			// Any other was left behind when its step closed, so it counts for nothing.
+		}
+	}
+	for (const line of doneButNotLaidOut(occurrences, input)) states.set(line, 'done');
+
+	const itemFacts = new Map(steps.flatMap((s) => s.items).map((i) => [i.id, i.facts]));
+	const known = [...states].flatMap(([line, state], order) => {
+		const facts = itemFacts.get(line.itemId);
+		return facts ? [{ line, state, facts, order }] : [];
+	});
+	const result = runChecks({
+		lines: known.map(({ line, ...rest }) => ({ ...line, ...rest })),
+		entries,
+		rules,
+		choices,
+		// Two items are only ever done together when they belong to one step.
+		pairs: input.pairs.filter((pair) =>
+			steps.some((s) => pair.every((id) => s.items.some((i) => i.id === id)))
+		),
+		moduleFindings,
+		season
+	});
+	const checked = new Map(known.map(({ line }, i) => [line, result.lines[i]]));
+	return {
+		occurrences: occurrences.map((o) => ({
+			...o,
+			lines: o.lines.map((l) => checked.get(l) ?? l)
+		})),
+		totals: result.totals
+	};
+}
+
+/**
+ * Done lines the layout has no place for: their step has lost its day, or their item no longer
+ * goes on that subject. They went down all the same, so they still count.
+ */
+function doneButNotLaidOut(occurrences: OccurrenceOut[], input: LayoutInput): LineOut[] {
+	return input.occurrences.flatMap((stored) => {
+		const out = occurrences.find((o) => o.stepId === stored.stepId && o.number === stored.number);
+		return stored.lines
+			.filter((l) => l.state === 'done' && !out?.lines.some((placed) => isSameLine(l, placed)))
+			.map((l) => lineOut(l.itemId, l.subject, l.doneOn ?? stored.expectedOn));
+	});
 }
 
 /** A step that comes round once a season, or why it cannot be given a day. */
@@ -220,6 +285,10 @@ function openOccurrence(
 		remove: false,
 		lines
 	};
+}
+
+function isSameLine(a: LineIn, b: LineOut): boolean {
+	return a.itemId === b.itemId && a.subject === b.subject;
 }
 
 function lineOut(itemId: string, subject: string, on: PlainDate): LineOut {

@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { addDays, diffDays, type PlainDate } from '../dates';
 import { layOut as layOutRun } from './layout';
 import type {
+	Finding,
+	ItemFacts,
 	LayoutInput,
 	LayoutResult,
 	LineIn,
 	OccurrenceIn,
 	OccurrenceOut,
+	Rule,
 	StepIn,
 	Trigger
 } from './types';
@@ -542,5 +545,169 @@ describe('what is stored', () => {
 			s1: (o) => ({ ...o, state: 'done', closedOn: '2027-03-03' })
 		});
 		expect(layOut({ ...given, today: '2027-06-01' }).occurrences[0].lines[0].on).toBe('2027-02-24');
+	});
+});
+
+describe('the rules along the timeline', () => {
+	const why = { reason: 'r', sourceUrl: 'https://example.com' };
+	const limit: Rule = {
+		kind: 'limit',
+		key: 'n:front',
+		measure: 'n',
+		subject: 'front',
+		max: 4,
+		...why
+	};
+	const feeding: Rule = {
+		kind: 'window',
+		key: 'feed:front',
+		tag: 'nitrogen',
+		subject: 'front',
+		from: '05-01',
+		to: '08-15',
+		...why
+	};
+	const total = { ruleKey: 'n:front', subject: 'front', max: 4 };
+
+	/** A step on a day of the year, whose items each feed the front by so much. */
+	function feedStep(id: string, on: string, items: Record<string, number>): StepIn {
+		const describe = (label: string, amount: number): ItemFacts => ({
+			label,
+			subjects: ['front'],
+			tags: amount > 0 ? ['nitrogen'] : [],
+			contributions: [{ measure: 'n', subject: 'front', amount }]
+		});
+		return {
+			id,
+			trigger: { kind: 'date', on, windowDays: 14 },
+			items: Object.entries(items).map(([item, amount]) => ({
+				id: item,
+				facts: describe(item, amount)
+			}))
+		};
+	}
+
+	it('leaves out an overdue feeding once its window has closed', () => {
+		const given = input({ steps: [feedStep('f', '07-20', { fert: 1 })], rules: [feeding] });
+		expect(layOut({ ...given, today: '2027-08-15' }).occurrences[0].lines[0].leftOut).toBe(false);
+		const r = layOut({ ...given, today: '2027-09-01' });
+		expect(r.occurrences[0].expectedOn).toBe('2027-07-20');
+		expect(r.occurrences[0].lines[0]).toMatchObject({
+			on: '2027-09-01',
+			leftOut: true,
+			findings: [
+				{
+					itemId: 'fert',
+					figures: { on: '2027-09-01', from: '2027-05-01', to: '2027-08-15' }
+				}
+			]
+		});
+	});
+
+	it('dates a step though one of its lines is left out, and the step after it', () => {
+		const steps = [
+			feedStep('f', '09-01', { fert: 1, lime: 0 }),
+			step('next', { kind: 'after', stepId: 'f', minDays: 10, maxDays: 20 })
+		];
+		const r = layOut(input({ steps, rules: [feeding] }));
+		expect(r.undated).toEqual([]);
+		expect(dates(r).map((d) => d[1])).toEqual(['2027-09-01', '2027-09-11']);
+		expect(r.occurrences[0].lines.map((l) => l.leftOut)).toEqual([true, false]);
+	});
+
+	it('does not count or flag a line left behind when its step closed', () => {
+		const steps = [
+			feedStep('f', '05-01', { done: 1, left: 3 }),
+			feedStep('g', '06-01', { later: 3 })
+		];
+		const moduleFindings: Finding[] = [
+			{
+				ruleKey: 'label',
+				kind: 'module',
+				effect: 'left_out',
+				itemId: 'left',
+				subject: 'front',
+				figures: {},
+				kept: false,
+				...why
+			}
+		];
+		const given = after(input({ steps, rules: [limit], moduleFindings }), {
+			f: (o) => ({
+				...line('done', { state: 'done', doneOn: '2027-05-03' })(o),
+				state: 'done',
+				closedOn: '2027-05-03'
+			})
+		});
+		const r = layOut(given);
+		expect(of(r, 'f').lines).toEqual([
+			{ itemId: 'done', subject: 'front', on: '2027-05-03', leftOut: false, findings: [] },
+			{ itemId: 'left', subject: 'front', on: '2027-05-01', leftOut: false, findings: [] }
+		]);
+		expect(of(r, 'g').lines[0].leftOut).toBe(false);
+		expect(r.totals).toEqual([{ ...total, applied: 1, planned: 4 }]);
+	});
+
+	it('takes lines on one day in the order of their steps', () => {
+		const steps = [feedStep('z', '05-01', { z: 3 }), feedStep('a', '05-01', { a: 3 })];
+		const r = layOut(input({ steps, rules: [limit] }));
+		expect(r.occurrences.map((o) => o.lines[0].leftOut)).toEqual([false, true]);
+	});
+
+	it('does not count an occurrence that is about to be taken away', () => {
+		const w: StepIn = {
+			...feedStep('w', '01-01', { rescue: 3 }),
+			trigger: {
+				kind: 'whenever',
+				measure: 'rain',
+				lookbackDays: 21,
+				aggregate: 'sum',
+				below: 2.5,
+				windowDays: 7,
+				restDays: 7
+			}
+		};
+		const steps = [w, feedStep('f', '06-01', { fert: 3 })];
+		const raised = layOut(input({ steps, rules: [limit], conditions: { w: true } }));
+		expect(of(raised, 'f').lines[0].leftOut).toBe(true);
+		const r = layOut(feed(raised, { conditions: {} }));
+		expect(of(r, 'w').remove).toBe(true);
+		expect(of(r, 'f').lines[0].leftOut).toBe(false);
+		expect(r.totals[0].planned).toBe(3);
+	});
+
+	it('still counts what was done in a step that has lost its day', () => {
+		const fed = feedStep('e', '01-01', { early: 3, more: 1 });
+		const steps: StepIn[] = [
+			{ ...fed, trigger: chain[0].trigger },
+			feedStep('f', '06-01', { fert: 3 })
+		];
+		const given = after(
+			{ ...base, steps, rules: [limit] },
+			{
+				e: line('early', { state: 'done', doneOn: '2027-02-20' })
+			}
+		);
+		const r = layOut({ ...given, events: {} });
+		expect(r.occurrences.map((o) => o.stepId)).toEqual(['f']);
+		expect(r.occurrences[0].lines[0].leftOut).toBe(true);
+		expect(r.totals).toEqual([{ ...total, applied: 3, planned: 3 }]);
+	});
+
+	it('asks whether two items go together only within one step', () => {
+		const steps = [feedStep('f', '05-01', { a: 1, b: 1 }), feedStep('g', '05-01', { c: 1 })];
+		const pairs: [string, string][] = [
+			['a', 'b'],
+			['a', 'c']
+		];
+		const r = layOut(input({ steps, pairs }));
+		const others = r.occurrences.flatMap((o) =>
+			o.lines.map((l) => [l.itemId, l.findings.map((f) => f.otherItemId)])
+		);
+		expect(others).toEqual([
+			['a', []],
+			['b', ['a']],
+			['c', []]
+		]);
 	});
 });
