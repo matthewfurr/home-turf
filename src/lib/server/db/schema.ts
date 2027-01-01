@@ -66,7 +66,9 @@ export const event = pgTable(
 	'event',
 	{
 		id: text('id').primaryKey(),
-		kind: text('kind', { enum: ['last_spring_frost', 'first_fall_frost', 'custom'] }).notNull(),
+		kind: text('kind', {
+			enum: ['last_spring_frost', 'first_fall_frost', 'custom', 'milestone']
+		}).notNull(),
 		title: text('title').notNull(),
 		subjectType: text('subject_type', { enum: ['yard', 'area'] }).notNull(),
 		subjectId: text('subject_id').references(() => area.id),
@@ -74,11 +76,19 @@ export const event = pgTable(
 		expectedEnd: date('expected_end', { mode: 'string' }).notNull(),
 		actualStart: date('actual_start', { mode: 'string' }),
 		actualEnd: date('actual_end', { mode: 'string' }),
-		// The year a frost event is for. Events people add have none, so never clash below.
-		year: integer('year')
+		// The year a frost event or a milestone is for. Events people add have none, so never clash below.
+		year: integer('year'),
+		// Tells one year's milestones apart. Empty for every other kind, so frost events still clash.
+		series: text('series').notNull().default(''),
+		// The reading a milestone waits for.
+		watch: jsonb('watch').$type<{ measure: string; direction: 'rises' | 'falls'; value: number }>(),
+		// Who gave the actual dates, so that the engine never changes what a person said.
+		actualBy: text('actual_by', { enum: ['engine', 'hand'] }),
+		// What a milestone's expected date rests on.
+		expectedBy: text('expected_by', { enum: ['forecast', 'history', 'fallback'] })
 	},
 	(table) => [
-		unique('event_kind_year').on(table.kind, table.year),
+		unique('event_series_year').on(table.kind, table.series, table.year),
 		// What happened, or else what is expected, cannot end before it starts.
 		check(
 			'event_span_ordered',
@@ -150,13 +160,44 @@ export const soilReading = pgTable(
 	{
 		date: date('date', { mode: 'string' }).notNull(),
 		depthCm: integer('depth_cm').notNull(),
-		source: text('source', { enum: ['open-meteo'] }).notNull(),
+		source: text('source', { enum: ['open-meteo', 'agromonitoring'] }).notNull(),
 		meanC: doublePrecision('mean_c').notNull(),
 		minC: doublePrecision('min_c').notNull(),
 		maxC: doublePrecision('max_c').notNull(),
 		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull()
 	},
 	(table) => [primaryKey({ columns: [table.date, table.depthCm, table.source] })]
+);
+
+/** Rain on one day, as one source gave it. In millimeters. */
+export const rainReading = pgTable(
+	'rain_reading',
+	{
+		date: date('date', { mode: 'string' }).notNull(),
+		source: text('source', { enum: ['open-meteo'] }).notNull(),
+		totalMm: doublePrecision('total_mm').notNull(),
+		fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull()
+	},
+	(table) => [primaryKey({ columns: [table.date, table.source] })]
+);
+
+/** One soil temperature Agromonitoring gave, at 10 cm. In degrees Celsius. */
+export const agroSample = pgTable('agro_sample', {
+	at: timestamp('at', { withTimezone: true }).primaryKey(),
+	t10C: doublePrecision('t10_c').notNull()
+});
+
+/** The household's Agromonitoring account: one row, for the whole install. */
+export const agromonitoring = pgTable(
+	'agromonitoring',
+	{
+		id: integer('id').primaryKey(),
+		apiKey: text('api_key').notNull(),
+		// The yard's shape as registered there. Empty until it has been.
+		polygonId: text('polygon_id'),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull()
+	},
+	(table) => [check('agromonitoring_single_row', sql`${table.id} = 1`)]
 );
 
 // Drizzle's own jsonb parses what it reads a second time, which turns the text "12" into the number.

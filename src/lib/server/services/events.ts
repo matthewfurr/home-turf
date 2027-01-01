@@ -9,7 +9,7 @@ import {
 	unconfirmation
 } from '../../schemas/events';
 import { isStorableText } from '../../schemas/text';
-import { isFrostDate, isOneDay } from '../../tasks/anchor';
+import { isFixed, isMilestone, isOneDay } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
@@ -17,7 +17,7 @@ import { checkAreaInUse } from './areas';
 import { recomputeAnchoredTasks } from './tasks';
 import { getYard, yardToday } from './yard';
 
-export type EventKind = 'last_spring_frost' | 'first_fall_frost' | 'custom';
+export type EventKind = 'last_spring_frost' | 'first_fall_frost' | 'custom' | 'milestone';
 export type YardEvent = {
 	id: string;
 	kind: EventKind;
@@ -28,6 +28,10 @@ export type YardEvent = {
 	expectedEnd: PlainDate;
 	actualStart: PlainDate | null;
 	actualEnd: PlainDate | null;
+	series: string;
+	watch: (typeof event.$inferSelect)['watch'];
+	actualBy: 'engine' | 'hand' | null;
+	expectedBy: 'forecast' | 'history' | 'fallback' | null;
 };
 export type EventInput = {
 	title: string;
@@ -56,10 +60,11 @@ function checkEventId(id: string): void {
 	if (!isStorableText(id)) throw eventNotFound();
 }
 
-/** The row without its year, which only keeps frost events unique. */
+/** The row without its year, which only keeps frost events and milestones unique. */
 function toEvent(row: typeof event.$inferSelect): YardEvent {
 	const { id, kind, title, subjectType, subjectId } = row;
 	const { expectedStart, expectedEnd, actualStart, actualEnd } = row;
+	const { series, watch, actualBy, expectedBy } = row;
 	return {
 		id,
 		kind,
@@ -69,7 +74,11 @@ function toEvent(row: typeof event.$inferSelect): YardEvent {
 		expectedStart,
 		expectedEnd,
 		actualStart,
-		actualEnd
+		actualEnd,
+		series,
+		watch,
+		actualBy,
+		expectedBy
 	};
 }
 
@@ -147,8 +156,8 @@ export async function createEvent(ctx: Ctx, input: EventInput): Promise<YardEven
 }
 
 /**
- * Changes an event. A null actual date clears that confirmation. A frost event keeps its title and
- * subject, and its expected dates come from the yard profile.
+ * Changes an event. A null actual date clears that confirmation. A frost event and a milestone keep
+ * their title and subject, and their expected dates come from the yard profile or the readings.
  */
 export async function updateEvent(
 	ctx: Ctx,
@@ -176,16 +185,24 @@ export async function updateEvent(
 			next.subjectType !== current.subjectType || next.subjectId !== current.subjectId;
 		const fixed = ['title', 'expectedStart', 'expectedEnd'] as const;
 		if (
-			isFrostDate(current) &&
+			isFixed(current) &&
 			(subjectChanged || fixed.some((field) => next[field] !== current[field]))
 		) {
-			throw invalid('form', 'A frost date comes from the yard profile. Only confirm it here.');
+			const message = isMilestone(current)
+				? 'A milestone comes from the readings. Only confirm it here.'
+				: 'A frost date comes from the yard profile. Only confirm it here.';
+			throw invalid('form', message);
 		}
 		// An event keeps an area that has since been archived, so only a new one is checked.
 		if (subjectChanged) await checkSubject(inTx, next.subjectType, next.subjectId);
 
 		const datesChanged = dateFields.some((field) => next[field] !== current[field]);
 		if (datesChanged) checkSpan(next, current);
+		const actualChanged =
+			next.actualStart !== current.actualStart || next.actualEnd !== current.actualEnd;
+		if (isMilestone(current) && actualChanged) {
+			next.actualBy = next.actualStart || next.actualEnd ? 'hand' : null;
+		}
 
 		const [row] = await tx.update(event).set(next).where(eq(event.id, id)).returning();
 		if (datesChanged) await afterEventDatesChanged(inTx, id);
@@ -236,7 +253,10 @@ export async function deleteEvent(ctx: Ctx, id: string): Promise<void> {
 		// Held, so that no task can start following it while it goes.
 		const [current] = await tx.select().from(event).where(eq(event.id, id)).for('update');
 		if (!current) throw eventNotFound();
-		if (isFrostDate(current)) throw invalid('form', 'A frost date cannot be deleted.');
+		if (isFixed(current)) {
+			const what = isMilestone(current) ? 'A milestone' : 'A frost date';
+			throw invalid('form', `${what} cannot be deleted.`);
+		}
 		await tx
 			.update(task)
 			.set({
@@ -310,7 +330,7 @@ export async function ensureYardEvents(ctx: Ctx, year: number): Promise<void> {
 					expectedEnd: day
 				})
 				.onConflictDoUpdate({
-					target: [event.kind, event.year],
+					target: [event.kind, event.series, event.year],
 					set: { expectedStart: day, expectedEnd: day },
 					setWhere: sql`${event.expectedStart} <> excluded.expected_start`
 				})

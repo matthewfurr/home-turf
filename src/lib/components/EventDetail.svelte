@@ -6,7 +6,7 @@
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
-	import { isFrostDate } from '#lib/tasks/anchor.ts';
+	import { isFixed, isMilestone } from '#lib/tasks/anchor.ts';
 	import EventCard from './EventCard.svelte';
 	import EventForm from './EventForm.svelte';
 
@@ -37,17 +37,23 @@
 	}
 </script>
 
-{#if isFrostDate(event)}
+{#if isFixed(event)}
 	<EventCard {event} {today} {areas} {action} {problem} full />
-	<p class="mt-4 text-sm text-pretty text-ink-soft">
-		This date comes from your yard profile, so it can't be edited or deleted here.
-		<a
-			href={resolve('/(app)/settings/yard')}
-			class="rounded-sm font-semibold text-ink underline underline-offset-4 hover:decoration-2 focus-visible:outline-3 focus-visible:outline-ring"
-		>
-			Change it in the yard settings
-		</a>
-	</p>
+	{#if isMilestone(event)}
+		<p class="mt-4 text-sm text-pretty text-ink-soft">
+			This milestone comes from the readings, so it can't be edited or deleted here.
+		</p>
+	{:else}
+		<p class="mt-4 text-sm text-pretty text-ink-soft">
+			This date comes from your yard profile, so it can't be edited or deleted here.
+			<a
+				href={resolve('/(app)/settings/yard')}
+				class="rounded-sm font-semibold text-ink underline underline-offset-4 hover:decoration-2 focus-visible:outline-3 focus-visible:outline-ring"
+			>
+				Change it in the yard settings
+			</a>
+		</p>
+	{/if}
 {:else if open === 'edit'}
 	<EventForm
 		day={event.expectedStart}

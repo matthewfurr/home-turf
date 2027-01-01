@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest';
-import { dueWindow, edgeDate, isOneDay } from './anchor';
+import { dueWindow, edgeDate, isFixed, isFrostDate, isMilestone, isOneDay } from './anchor';
 
 const bloom = {
 	expectedStart: '2027-01-10',
@@ -37,4 +37,13 @@ describe('dueWindow', () => {
 test('an event is one day by its expected dates', () => {
 	expect(isOneDay(bloom)).toBe(false);
 	expect(isOneDay({ ...bloom, expectedEnd: bloom.expectedStart })).toBe(true);
+});
+
+test('a milestone is not a frost date, but is just as fixed', () => {
+	expect(isFrostDate({ kind: 'milestone' })).toBe(false);
+	expect(isFrostDate({ kind: 'first_fall_frost' })).toBe(true);
+	expect(isMilestone({ kind: 'milestone' })).toBe(true);
+	expect(isFixed({ kind: 'milestone' })).toBe(true);
+	expect(isFixed({ kind: 'last_spring_frost' })).toBe(true);
+	expect(isFixed({ kind: 'custom' })).toBe(false);
 });
