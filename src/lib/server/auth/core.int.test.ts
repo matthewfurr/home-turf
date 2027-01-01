@@ -141,6 +141,36 @@ describe('sign-up', () => {
 	});
 });
 
+describe('an account', () => {
+	// With its owner gone, an install would open setup to the next visitor.
+	test('cannot be deleted or given another email over HTTP, by its owner either', async () => {
+		const auth = createAuth(t.db);
+		const cookie = cookieHeader(await post(auth, '/sign-in/email', sam));
+		const before = await t.db.select().from(user);
+		expect(before).toContainEqual(expect.objectContaining({ email: sam.email, role: 'owner' }));
+
+		const asOwner = (path: string, body: unknown) =>
+			auth.handler(
+				new Request(`${process.env.ORIGIN}/api/auth${path}`, {
+					method: 'POST',
+					headers: {
+						'content-type': 'application/json',
+						origin: process.env.ORIGIN ?? '',
+						cookie
+					},
+					body: JSON.stringify(body)
+				})
+			);
+		const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+		expect(session?.user.email).toBe(sam.email);
+
+		const deletion = await asOwner('/delete-user', { password: sam.password });
+		const change = await asOwner('/change-email', { newEmail: 'new@example.com' });
+		expect([deletion.status, change.status]).toEqual([404, 400]);
+		expect(await t.db.select().from(user)).toEqual(before);
+	});
+});
+
 describe('sign-in', () => {
 	test('answers a wrong password and an unknown email alike, and logs neither', async () => {
 		const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});

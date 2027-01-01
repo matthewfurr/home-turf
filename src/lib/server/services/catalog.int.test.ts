@@ -28,8 +28,9 @@ const sources = [{ title: 'Mine', url: 'https://example.com/mine' }];
 const mine = { slug: 'mine', name: 'Mine', rate: 1, sources };
 
 let t: Awaited<ReturnType<typeof setupTestDb>>;
+const now = new Date('2027-03-15T16:00:00Z');
 const load = (dir: string, kindRegistry: KindRegistry = registry) =>
-	loadCatalog(t.db, { dir, registry: kindRegistry });
+	loadCatalog(t.db, { dir, registry: kindRegistry, now });
 const get = (slug: string) => getEntry(t.ctx(), 'sample', slug);
 const override = (slug: string, field: string, value: unknown) =>
 	setOverride(t.ctx(), 'sample', slug, field, value, registry);
@@ -72,6 +73,14 @@ describe('loading bundled data', () => {
 		expect(await load(v3)).toEqual(first);
 		expect(first).toEqual({ loaded: 1, retired: 1, flagged: 1, problems: [] });
 		expect(await rows()).toEqual(before);
+	});
+
+	it('dates what it retires and flags by the time it is given', async () => {
+		await load(v2);
+		await load(v3);
+		const [entries, overrides] = await rows();
+		expect(entries).toContainEqual(expect.objectContaining({ slug: 'beta', retiredAt: now }));
+		expect(overrides).toContainEqual(expect.objectContaining({ slug: 'alpha', flaggedAt: now }));
 	});
 
 	it('does not flag an override when only another field changes', async () => {

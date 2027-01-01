@@ -94,7 +94,7 @@ function selectOverrides(db: Queries, kind: string, slug: string) {
  */
 export async function loadCatalog(
 	db: Db,
-	opts: { dir: string; registry: KindRegistry }
+	opts: { dir: string; registry: KindRegistry; now: Date }
 ): Promise<{ loaded: number; retired: number; flagged: number; problems: FileProblem[] }> {
 	const missing = !existsSync(opts.dir);
 	if (missing) {
@@ -150,7 +150,7 @@ export async function loadCatalog(
 			if (origin !== 'bundled' || inFiles.has(key) || isUnread(kind, slug)) continue;
 			await tx
 				.update(catalogEntry)
-				.set({ retiredAt: sql`now()` })
+				.set({ retiredAt: opts.now })
 				.where(
 					and(
 						eq(catalogEntry.kind, kind),
@@ -177,7 +177,7 @@ export async function loadCatalog(
 			if (changed === (override.flaggedAt !== null)) continue;
 			await tx
 				.update(catalogOverride)
-				.set({ flaggedAt: changed ? sql`now()` : null })
+				.set({ flaggedAt: changed ? opts.now : null })
 				.where(
 					and(
 						eq(catalogOverride.kind, override.kind),

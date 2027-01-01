@@ -1,3 +1,4 @@
+import type { Sql } from 'postgres';
 import { afterEach, expect, test, vi } from 'vitest';
 
 /** Loads the database module afresh, as a server starting with this address would. */
@@ -36,5 +37,8 @@ test.each([
 	const module = await load(url);
 
 	expect(module.db).toBeDefined();
+	// An outage fails fast: the client would otherwise wait half a minute for a connection.
+	const { $client } = module.db as typeof module.db & { $client: Sql };
+	expect($client.options.connect_timeout).toBe(10);
 	await module.closeDb();
 });

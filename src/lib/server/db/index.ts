@@ -27,8 +27,11 @@ function isDatabaseAddress(address: string): boolean {
 
 export type Db = PostgresJsDatabase<typeof schema>;
 
-// Postgres notices ("relation already exists, skipping") are not worth logging.
-const client = postgres(url, { onnotice: () => {} });
+const client = postgres(url, {
+	connect_timeout: 10, // Seconds: with the database away, a request fails instead of hanging.
+	// Notices ("relation already exists, skipping") are not worth logging.
+	onnotice: () => {}
+});
 export const db: Db = drizzle(client, { schema });
 
 /** Closes the pool's connections, which would otherwise keep the process running. */

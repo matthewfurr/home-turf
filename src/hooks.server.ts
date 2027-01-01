@@ -1,11 +1,12 @@
 import path from 'node:path';
-import { redirect } from '@sveltejs/kit';
-import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { redirect, type RequestEvent } from '@sveltejs/kit';
+import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { building } from '$app/env';
 import { fail, methodNotAllowed } from '#lib/server/api/respond.ts';
 import { getAuth } from '#lib/server/auth/auth.ts';
 import { setClientAddress } from '#lib/server/auth/client-address.ts';
+import { withoutValues } from '#lib/server/auth/query-errors.ts';
 import { kinds } from '#lib/server/catalog/kinds.ts';
 import { AppError, type Actor } from '#lib/server/context.ts';
 import { closeDb, db } from '#lib/server/db/index.ts';
@@ -21,13 +22,13 @@ export const init: ServerInit = async () => {
 	getAuth(db); // Throws if the secret or origin is missing, so the server does not start.
 	await migrate(db);
 	await loadBundledData();
-	if (!process.env.VITEST) startBackgroundJobs();
+	startBackgroundJobs();
 };
 
 /** A bad file is logged and passed over: it does not stop the server. */
 async function loadBundledData(): Promise<void> {
 	const dir = path.resolve(process.cwd(), 'data');
-	const { problems } = await loadCatalog(db, { dir, registry: kinds });
+	const { problems } = await loadCatalog(db, { dir, registry: kinds, now: new Date() });
 	for (const { file, message } of problems) console.error(`data/${file}: ${message}`);
 }
 
@@ -52,11 +53,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// A health check has to answer even when the session cannot be read.
 	if (building || event.route.id === '/healthz') return resolve(event);
 	// The API has its own rule: a key, and never a session or a redirect.
-	if (isApiRequest(event)) return answerApi(event, resolve);
+	if (isApiRequest(event)) {
+		const response = await answerApi(event, resolve);
+		logApiChange(event, response.status);
+		return response;
+	}
 
 	setClientAddress(event.request.headers, () => event.getClientAddress());
 
-	return svelteKitHandler({
+	const response = await svelteKitHandler({
 		auth: getAuth(db),
 		event,
 		building,
@@ -68,20 +73,37 @@ export const handle: Handle = async ({ event, resolve }) => {
 			return resolve(event);
 		}
 	});
+	for (const [name, value] of Object.entries(pageHeaders)) response.headers.set(name, value);
+	return response;
+};
+
+const pageHeaders = {
+	'x-content-type-options': 'nosniff',
+	// Not 'no-referrer', which makes browsers post forms with `Origin: null`, which SvelteKit refuses.
+	'referrer-policy': 'same-origin',
+	'x-frame-options': 'DENY'
+};
+
+/**
+ * Logs an error nobody foresaw, as SvelteKit would, but without the values of a failed
+ * query. A missing page and the like are not worth logging.
+ */
+export const handleError: HandleServerError = ({ kind, error }) => {
+	if (kind === 'unknown') console.error(withoutValues(error));
 };
 
 const API = '/api/v1';
 const PUBLIC_API_ROUTE = '/api/v1/openapi.json';
 
 /** By the route that would run as well as the address, which can spell it another way. */
-function isApiRequest({ route, url }: Parameters<Handle>[0]['event']): boolean {
+function isApiRequest({ route, url }: RequestEvent): boolean {
 	const under = (path: string) => path === API || path.startsWith(`${API}/`);
 	return under(url.pathname) || (route.id !== null && under(route.id));
 }
 
 /** Lets a request through on the strength of its API key alone. */
 async function answerApi(
-	event: Parameters<Handle>[0]['event'],
+	event: RequestEvent,
 	resolve: Parameters<Handle>[0]['resolve']
 ): Promise<Response> {
 	if (event.route.id !== PUBLIC_API_ROUTE) {
@@ -101,6 +123,19 @@ async function answerApi(
 	const response = await resolve(event);
 	// SvelteKit's own answer is plain text.
 	return response.status === 405 ? methodNotAllowed(response.headers.get('allow') ?? '') : response;
+}
+
+/**
+ * One line for each request to change something: what was asked of which route, by which key, and
+ * how it ended. Never the address, which holds ids, nor anything that was sent.
+ */
+function logApiChange({ request, route, locals }: RequestEvent, status: number): void {
+	if (request.method === 'GET' || request.method === 'HEAD') return;
+	const { actor } = locals;
+	// Quoted as JSON, so that a name with a line break in it cannot make a line of its own.
+	const key = actor?.type === 'api_key' ? JSON.stringify(actor.name) : 'no valid key';
+	const where = route.id ?? 'no such route';
+	console.log(`API: ${request.method} ${where} by ${key}, answered ${status}`);
 }
 
 async function readKeyActor(headers: Headers): Promise<Actor | null> {

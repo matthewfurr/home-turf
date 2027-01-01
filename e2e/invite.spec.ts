@@ -45,6 +45,8 @@ test('the owner invites someone, who joins as a member, and later removes them',
 
 	// A member may not manage accounts, by page or by posting to it.
 	expect((await member.goto('/settings/accounts'))?.status()).toBe(403);
+	await expect(member.getByText('Only the owner can do this.')).toBeVisible();
+	await expect(member.getByRole('link', { name: 'Go to This week' })).toBeVisible();
 	for (const action of ['invite', 'revoke', 'remove']) {
 		const res = await context.request.post(`/settings/accounts?/${action}`, {
 			form: { id: 'anything' },
