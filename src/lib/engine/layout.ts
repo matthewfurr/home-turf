@@ -4,6 +4,7 @@ import { runChecks } from './checks';
 import { seriesFor } from './triggers';
 import type {
 	Basis,
+	ItemFacts,
 	LayoutInput,
 	LayoutResult,
 	LineIn,
@@ -25,6 +26,8 @@ type Plan = {
 type Undated = { reason: LayoutResult['undated'][number]['reason'] };
 /** A step that has been given its days, for later steps to count from. */
 type Placed = { step: StepIn; out: OccurrenceOut; stored?: OccurrenceIn };
+/** A line that counts toward the rules. A done one may carry its item's facts as they were. */
+type Standing = { line: LineOut; state: 'todo' | 'done'; ownFacts?: ItemFacts };
 
 export function layOut(input: LayoutInput): LayoutResult {
 	const occurrences: OccurrenceOut[] = [];
@@ -61,26 +64,23 @@ function checkLines(
 	input: LayoutInput
 ): Pick<LayoutResult, 'occurrences' | 'totals'> {
 	const { steps, entries, rules, choices, moduleFindings, season } = input;
-	const states = new Map<LineOut, 'todo' | 'done'>();
-	for (const out of occurrences) {
+	const itemFacts = new Map(steps.flatMap((s) => s.items).map((i) => [i.id, i.facts]));
+	const placed = occurrences.flatMap((out) => {
 		const stored = input.occurrences.find(
 			(o) => o.stepId === out.stepId && o.number === out.number
 		);
 		const mayStillGoDown = !out.remove && (!stored || stored.state === 'open');
-		for (const line of out.lines) {
-			if (stored?.lines.some((l) => l.state === 'done' && isSameLine(l, line))) {
-				states.set(line, 'done');
-			} else if (mayStillGoDown) {
-				states.set(line, 'todo');
-			}
+		return out.lines.flatMap((line): Standing[] => {
+			const before = stored?.lines.find((l) => l.state === 'done' && isSameLine(l, line));
+			if (before) return [{ line, state: 'done', ownFacts: before.facts }];
 			// Any other was left behind when its step closed, so it counts for nothing.
-		}
-	}
-	for (const line of doneButNotLaidOut(occurrences, input)) states.set(line, 'done');
-
-	const itemFacts = new Map(steps.flatMap((s) => s.items).map((i) => [i.id, i.facts]));
-	const known = [...states].flatMap(([line, state], order) => {
-		const facts = itemFacts.get(line.itemId);
+			return mayStillGoDown ? [{ line, state: 'todo' }] : [];
+		});
+	});
+	const all = [...placed, ...doneButNotLaidOut(occurrences, input)];
+	const known = all.flatMap(({ line, state, ownFacts }, order) => {
+		// What a done line added was settled on its day, whatever its item says now.
+		const facts = ownFacts ?? itemFacts.get(line.itemId);
 		return facts ? [{ line, state, facts, order }] : [];
 	});
 	const result = runChecks({
@@ -106,15 +106,19 @@ function checkLines(
 }
 
 /**
- * Done lines the layout has no place for: their step has lost its day, or their item no longer
- * goes on that subject. They went down all the same, so they still count.
+ * Done lines the layout has no place for: their step is gone or has lost its day, or their item is
+ * gone or no longer goes on that subject. They went down all the same, so they still count.
  */
-function doneButNotLaidOut(occurrences: OccurrenceOut[], input: LayoutInput): LineOut[] {
+function doneButNotLaidOut(occurrences: OccurrenceOut[], input: LayoutInput): Standing[] {
 	return input.occurrences.flatMap((stored) => {
 		const out = occurrences.find((o) => o.stepId === stored.stepId && o.number === stored.number);
 		return stored.lines
 			.filter((l) => l.state === 'done' && !out?.lines.some((placed) => isSameLine(l, placed)))
-			.map((l) => lineOut(l.itemId, l.subject, l.doneOn ?? stored.expectedOn));
+			.map((l) => ({
+				line: lineOut(l.itemId, l.subject, l.doneOn ?? stored.expectedOn),
+				state: 'done',
+				ownFacts: l.facts
+			}));
 	});
 }
 

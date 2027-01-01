@@ -1,4 +1,4 @@
-/** Checks what goes down on each subject against the rules, in date order. */
+/** Checks what goes down on each subject against the rules, taking what is still to do in date order. */
 import { addDays, monthDayInYear, type PlainDate } from '../dates';
 import type { Choice, Entry, Finding, ItemFacts, LineOut, Rule, Total } from './types';
 
@@ -36,12 +36,13 @@ export function runChecks({
 	const todo = lines
 		.filter((l) => l.state === 'todo')
 		.sort((a, b) => a.on.localeCompare(b.on) || a.order - b.order);
-	const pairFindings = pairs.flatMap((pair) => togetherFindings(pair, todo, rules));
+	const pairFindings = distinctPairs(pairs).flatMap((p) => togetherFindings(p, todo, rules));
 	const withChoice = (f: Finding): Finding => ({ ...f, kept: f.kept || isKept(f, choices) });
 
-	const applied = [...entries, ...lines.filter((l) => l.state === 'done').map(asEntry)];
+	const done = lines.filter((l) => l.state === 'done').map(asEntry);
+	const applied = [...entries.filter((e) => !e.planned), ...done];
 	// What counts so far. A line to do joins it only if it is not left out.
-	const counted = [...applied];
+	const counted = [...entries, ...done];
 	const checked = new Map<CheckedLine, Pick<LineOut, 'findings' | 'leftOut'>>();
 	for (const line of todo) {
 		const isOnLine = (f: Finding) => f.itemId === line.itemId && f.subject === line.subject;
@@ -68,10 +69,10 @@ export function runChecks({
 			.map((limit) => ({
 				ruleKey: limit.key,
 				subject: limit.subject,
-				applied: amountInYear(applied, limit, String(season)),
-				planned: amountInYear(counted, limit, String(season)),
-				max: limit.max,
-				...(limit.min !== undefined && { min: limit.min })
+				applied: rounded(amountInYear(applied, limit, String(season))),
+				planned: rounded(amountInYear(counted, limit, String(season))),
+				max: rounded(limit.max),
+				...(limit.min !== undefined && { min: rounded(limit.min) })
 			}))
 	};
 }
@@ -91,10 +92,9 @@ export function checkEntry({
 
 /** The limits, windows and gaps an entry breaks, given everything else that counts. */
 function entryFindings(entry: Entry, others: Entry[], rules: Rule[]): Finding[] {
-	const before = others.filter((e) => e.on <= entry.on);
 	return rules.flatMap((rule) => {
 		if (rule.kind === 'together' || rule.subject !== entry.subject) return [];
-		const figures = brokenBy(entry, before, rule);
+		const figures = brokenBy(entry, others, rule);
 		if (!figures) return [];
 		return [
 			{
@@ -113,23 +113,25 @@ function entryFindings(entry: Entry, others: Entry[], rules: Rule[]): Finding[] 
 }
 
 /** The figures that show an entry breaking a rule, or null when it does not. */
-function brokenBy(entry: Entry, before: Entry[], rule: Limit | Window | Gap): Figures | null {
+function brokenBy(entry: Entry, others: Entry[], rule: Limit | Window | Gap): Figures | null {
 	switch (rule.kind) {
 		case 'limit':
-			return pastLimit(entry, before, rule);
+			return pastLimit(entry, others, rule);
 		case 'window':
 			return outsideWindow(entry, rule);
 		case 'gap':
-			return tooSoon(entry, before, rule);
+			return tooSoon(entry, others, rule);
 	}
 }
 
-function pastLimit(entry: Entry, before: Entry[], limit: Limit): Figures | null {
+/** Everything else in the year has first call on a limit, even what is dated later. */
+function pastLimit(entry: Entry, others: Entry[], limit: Limit): Figures | null {
 	const year = yearOf(entry.on);
 	// Something that adds nothing is no part of the trouble, even when the limit is already passed.
 	if (amountInYear([entry], limit, year) <= 0) return null;
-	const wouldReach = amountInYear([...before, entry], limit, year);
-	return wouldReach > limit.max + TOLERANCE ? { wouldReach, max: limit.max } : null;
+	const wouldReach = amountInYear([...others, entry], limit, year);
+	if (wouldReach <= limit.max + TOLERANCE) return null;
+	return { wouldReach: rounded(wouldReach), max: rounded(limit.max) };
 }
 
 function outsideWindow({ on, tags }: Entry, window: Window): Figures | null {
@@ -142,15 +144,24 @@ function outsideWindow({ on, tags }: Entry, window: Window): Figures | null {
 	return on > to && on < from ? { on, from, to: monthDayInYear(window.to, year + 1) } : null;
 }
 
-function tooSoon({ on, subject, tags }: Entry, before: Entry[], gap: Gap): Figures | null {
+function tooSoon({ on, subject, tags }: Entry, others: Entry[], gap: Gap): Figures | null {
 	if (!tags.includes(gap.tag)) return null;
-	// Two things on one day go down together, so neither is too soon after the other.
-	const lastOn = before
-		.filter((e) => e.on < on && e.subject === subject && e.tags.includes(gap.afterTag))
+	// The same thing twice on one day goes down together, so neither is too soon after the other.
+	const sameDayCounts = gap.tag !== gap.afterTag;
+	const lastOn = others
+		.filter((e) => e.on < on || (sameDayCounts && e.on === on))
+		.filter((e) => e.subject === subject && e.tags.includes(gap.afterTag))
 		.reduce<PlainDate | null>((last, e) => (last === null || e.on > last ? e.on : last), null);
 	if (lastOn === null) return null;
 	const allowedFrom = addDays(lastOn, gap.minDays);
 	return on < allowedFrom ? { lastOn, allowedFrom } : null;
+}
+
+/** Each pair once, whichever way round it was given. */
+function distinctPairs(pairs: [string, string][]): [string, string][] {
+	return pairs.filter(
+		([a, b], i) => pairs.findIndex(([c, d]) => (a === c && b === d) || (a === d && b === c)) === i
+	);
 }
 
 /** Whether two items can share a day and a mix, on each subject both are still to go on. */
@@ -177,7 +188,7 @@ function togetherAnswer(
 	tags: string[],
 	otherTags: string[],
 	rules: Rule[]
-): Pick<Finding, 'ruleKey' | 'effect' | 'reason' | 'sourceUrl' | 'figures'> {
+): Pick<Finding, 'ruleKey' | 'effect' | 'reason' | 'sourceUrl' | 'note' | 'figures'> {
 	const matching = rules.filter(
 		(r): r is Together =>
 			r.kind === 'together' &&
@@ -189,11 +200,14 @@ function togetherAnswer(
 	const against = day?.sameDay === 'no' ? day : mix?.sameMix === 'no' ? mix : undefined;
 	// Two rules may each give one answer. The finding names the one that says no, if either does.
 	const named = against ?? day ?? mix ?? matching.at(0);
+	// One rule may decide both answers, and its note is then given once.
+	const note = [...new Set([day, mix])].flatMap((r) => r?.note || []).join(' ');
 	return {
 		ruleKey: named?.key ?? 'together:unknown',
 		effect: against ? 'warning' : 'note',
 		reason: named?.reason ?? '',
 		sourceUrl: named?.sourceUrl ?? '',
+		...(note && { note }),
 		figures: { sameDay: day?.sameDay ?? 'unknown', sameMix: mix?.sameMix ?? 'unknown' }
 	};
 }
@@ -214,6 +228,11 @@ function amountInYear(entries: Entry[], { measure, subject }: Limit, year: strin
 		.filter((e) => e.subject === subject && yearOf(e.on) === year)
 		.flatMap((e) => e.contributions)
 		.reduce((sum, c) => (c.measure === measure ? sum + c.amount : sum), 0);
+}
+
+/** Drops what adding decimals leaves behind, as in 0.30000000000000004. */
+function rounded(amount: number): number {
+	return Math.round(amount * 1e6) / 1e6;
 }
 
 function yearOf(day: PlainDate): string {

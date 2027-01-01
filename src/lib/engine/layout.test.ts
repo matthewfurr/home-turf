@@ -694,6 +694,45 @@ describe('the rules along the timeline', () => {
 		expect(r.totals).toEqual([{ ...total, applied: 3, planned: 3 }]);
 	});
 
+	describe('a done line whose program has changed since', () => {
+		const own: ItemFacts = {
+			label: 'early',
+			subjects: ['front'],
+			tags: ['nitrogen'],
+			contributions: [{ measure: 'n', subject: 'front', amount: 3 }]
+		};
+		const early = feedStep('e', '02-01', { early: 2, more: 0 });
+		const later = feedStep('f', '06-01', { fert: 1.5 });
+		/** Laid out again with other steps, once the early item is done with these facts of its own. */
+		const check = (steps: StepIn[], facts?: ItemFacts) => {
+			const given = after(input({ steps: [early, later], rules: [limit] }), {
+				e: (o) => done('2027-02-01')(line('early', { facts })(o))
+			});
+			const r = layOut({ ...given, steps });
+			return { leftOut: of(r, 'f').lines[0].leftOut, applied: r.totals[0].applied };
+		};
+
+		it('counts by its own facts when its item or its whole step is gone', () => {
+			const withoutItem = { ...early, items: early.items.slice(1) };
+			expect(check([withoutItem, later], own)).toEqual({ leftOut: true, applied: 3 });
+			expect(check([later], own)).toEqual({ leftOut: true, applied: 3 });
+		});
+
+		it('counts by its own facts when its item no longer goes on that subject', () => {
+			const moved = structuredClone(early);
+			moved.items[0].facts = { ...own, subjects: ['back'], contributions: [] };
+			expect(check([moved, later], own)).toEqual({ leftOut: true, applied: 3 });
+		});
+
+		it('counts by its own facts over what its item says now', () => {
+			expect(check([early, later], own)).toEqual({ leftOut: true, applied: 3 });
+		});
+
+		it('counts by its item’s facts when it has none of its own', () => {
+			expect(check([early, later])).toEqual({ leftOut: false, applied: 2 });
+		});
+	});
+
 	it('asks whether two items go together only within one step', () => {
 		const steps = [feedStep('f', '05-01', { a: 1, b: 1 }), feedStep('g', '05-01', { c: 1 })];
 		const pairs: [string, string][] = [

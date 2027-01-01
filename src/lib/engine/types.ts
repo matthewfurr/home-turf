@@ -63,6 +63,7 @@ export type Finding = {
 	otherItemId?: string;
 	reason: string;
 	sourceUrl: string;
+	note?: string;
 	figures: Record<string, number | string>;
 	kept: boolean;
 };
@@ -71,6 +72,7 @@ export type Entry = {
 	subject: string;
 	tags: string[];
 	contributions: { measure: string; amount: number }[];
+	planned?: boolean; // still to do, in another run
 };
 export type Choice = { itemId: string; ruleKey: string; subject: string };
 
@@ -79,6 +81,7 @@ export type LineIn = {
 	subject: string;
 	state: 'todo' | 'done' | 'skipped';
 	doneOn: PlainDate | null;
+	facts?: ItemFacts; // as they were on the day it was done
 };
 export type OccurrenceIn = {
 	stepId: string;

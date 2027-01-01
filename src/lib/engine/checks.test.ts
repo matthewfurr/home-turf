@@ -174,6 +174,24 @@ describe('a limit', () => {
 		expect(r.totals[0]).toMatchObject({ applied: 3, planned: 4 });
 	});
 
+	it('counts every entry of the year first, even one dated after the line', () => {
+		const entries = [entry('2027-08-01', 3.0), entry('2028-01-01', 9)];
+		const r = runChecks(lines([['a', '2027-06-01', 1.5]], [limit], { entries }));
+		expect(leftOut(r)).toEqual([true]);
+		expect(r.lines[0].findings[0].figures).toEqual({ wouldReach: 4.5, max: 4 });
+	});
+
+	it('counts a planned entry as planned and not as applied', () => {
+		const entries = [entry('2027-04-01', 1), { ...entry('2027-08-01', 2), planned: true }];
+		const rows: Row[] = [
+			['a', '2027-05-01', 1.5],
+			['b', '2027-06-01', 1]
+		];
+		const r = runChecks(lines(rows, [limit], { entries }));
+		expect(leftOut(r)).toEqual([true, false]);
+		expect(r.totals[0]).toMatchObject({ applied: 1, planned: 4 });
+	});
+
 	it('counts a line that slid into January in the new year', () => {
 		const r = runChecks(
 			lines(
@@ -216,6 +234,18 @@ describe('a limit', () => {
 		expect(upTo(0.4, 4)).toEqual([false, false, false, false]);
 		// Three tenths add up to a little more than 0.3.
 		expect(upTo(0.3, 4)).toEqual([false, false, false, true]);
+	});
+
+	it('rounds away what adding decimals leaves behind', () => {
+		const rows: Row[] = [
+			['a', '2027-05-01', 0.1],
+			['b', '2027-05-02', 0.1],
+			['c', '2027-05-03', 0.1]
+		];
+		expect(runChecks(lines(rows, [limit])).totals[0].planned).toBe(0.3);
+		expect(runChecks(withDone(lines(rows, [limit]), 'a', 'b', 'c')).totals[0].applied).toBe(0.3);
+		const r = runChecks(lines(rows, [{ ...limit, max: 0.25 }]));
+		expect(r.lines[2].findings[0].figures).toEqual({ wouldReach: 0.3, max: 0.25 });
 	});
 
 	it('has nothing to say about a line that adds nothing, even past the maximum', () => {
@@ -324,6 +354,43 @@ describe('a gap', () => {
 		expect(leftOut(r)).toEqual([false, true]);
 		expect(r.lines[1].findings[0].figures).toMatchObject({ lastOn: '2027-06-01' });
 	});
+
+	describe('between two different tags on one day', () => {
+		const seedAfterPre = { ...gap, key: 'seed', tag: 'seed', afterTag: 'pre', minDays: 60 };
+		const day = '2027-03-01';
+		const pre: Row = ['pre', day, 0, ['pre']];
+		const seed: Row = ['seed', day, 0, ['seed']];
+		const figures = { lastOn: day, allowedFrom: '2027-04-30' };
+
+		it('leaves out the later of two lines to do', () => {
+			const r = runChecks(lines([pre, seed], [seedAfterPre]));
+			expect(leftOut(r)).toEqual([false, true]);
+			expect(r.lines[1].findings[0].figures).toEqual(figures);
+		});
+
+		it('leaves out a line after an entry, planned or not', () => {
+			for (const planned of [false, true]) {
+				const entries = [{ ...entry(day, 0, ['pre']), planned }];
+				const r = runChecks(lines([seed], [seedAfterPre], { entries }));
+				expect(leftOut(r)).toEqual([true]);
+				expect(r.lines[0].findings[0].figures).toEqual(figures);
+			}
+		});
+
+		it('has nothing to say when they go down the other way round', () => {
+			const r = runChecks(lines([seed, pre], [seedAfterPre]));
+			expect(r.lines.flatMap((l) => l.findings)).toEqual([]);
+		});
+
+		it('is met by one more entry', () => {
+			const findings = checkEntry({
+				entry: entry(day, 0, ['seed']),
+				entries: [entry(day, 0, ['pre'])],
+				rules: [seedAfterPre]
+			});
+			expect(findings).toMatchObject([{ ruleKey: 'seed', figures }]);
+		});
+	});
 });
 
 describe('two rules on one line', () => {
@@ -414,6 +481,26 @@ describe('two items together', () => {
 		expect(finding).toMatchObject({ ruleKey: 'together:unknown', reason: '', sourceUrl: '' });
 	});
 
+	it('passes on the note of each rule that decided an answer, the same day’s first', () => {
+		const day: Rule = { ...products, note: 'Water between them.' };
+		const mix: Rule = { ...liquids, note: 'Use two tanks.' };
+		const unused: Rule = { ...products, key: 'unused', note: 'Not needed.' };
+		const noteOf = (...rules: Rule[]) => check(rules).lines[1].findings[0].note;
+		expect(noteOf(mix, day, unused)).toBe('Water between them. Use two tanks.');
+		expect(noteOf(products, mix)).toBe('Use two tanks.');
+		expect(noteOf({ ...day, sameMix: 'yes' })).toBe('Water between them.');
+		expect(check([products, liquids]).lines[1].findings[0]).not.toHaveProperty('note');
+	});
+
+	it('gives one finding for a pair given twice, or both ways round', () => {
+		const twice: [string, string][] = [
+			['a', 'b'],
+			['b', 'a'],
+			['a', 'b']
+		];
+		expect(check([liquids], { pairs: twice }).lines[1].findings).toHaveLength(1);
+	});
+
 	it('is acknowledged by a choice', () => {
 		const r = check([liquids], { choices: [keep('b', 'liquids')] });
 		expect(r.lines[1].findings).toMatchObject([{ effect: 'warning', kept: true }]);
@@ -491,6 +578,12 @@ describe('one more entry', () => {
 		const findings = checkEntry({ entry: entry('2027-05-01', 1.5), entries, rules: [limit] });
 		expect(findings[0].figures).toEqual({ wouldReach: 4.5, max: 4 });
 		expect(findings).toMatchObject([{ itemId: '', subject: 'back', kept: false }]);
+	});
+
+	it('counts what is down for later in the year toward a limit', () => {
+		const entries = [entry('2027-08-01', 3)];
+		const findings = checkEntry({ entry: entry('2027-06-01', 1.5), entries, rules: [limit] });
+		expect(findings).toMatchObject([{ figures: { wouldReach: 4.5, max: 4 } }]);
 	});
 
 	it('meets windows and gaps too, and never a rule about two items', () => {
