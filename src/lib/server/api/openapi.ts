@@ -14,9 +14,9 @@ import { soilListQuery } from '../../schemas/soil';
 import {
 	completion,
 	logListQuery,
-	taskInput,
 	taskListQuery,
 	taskPatch,
+	taskRequest,
 	taskWindow
 } from '../../schemas/tasks';
 import { yardInput } from '../../schemas/yard';
@@ -39,7 +39,9 @@ const description = `Everything Home Turf keeps about the yard. Make a key in Se
 accounts, invites or keys.
 
 Every POST, PUT, PATCH and DELETE must send "Content-Type: application/json", with a body or
-without one; otherwise it is refused with 403 before it is read.
+without one; otherwise it is refused with a plain-text 403 before it is read.
+
+An address with a trailing slash is answered with a 308 to the one without.
 
 Dates are YYYY-MM-DD in the yard's time zone. Temperatures are in degrees Celsius.
 
@@ -69,7 +71,17 @@ const errors = {
 	'404': 'There is no such thing.',
 	'409': 'It is not in a state for that.',
 	'422': 'What was sent does not fit; `fields` says where.',
-	'429': 'This key has used up its requests for the minute.'
+	'429': 'This key has used up its requests for the minute.',
+	'503': 'The key cannot be checked just now. Try again; the key is not at fault.'
+};
+
+/** What only a request that changes something can meet. */
+const changeErrors = {
+	'403': {
+		description: 'Sent without "Content-Type: application/json".',
+		content: { 'text/plain': { schema: { type: 'string' } } }
+	},
+	'413': { description: 'The body is too large.', ...content(ref('Error')) }
 };
 
 function responses(status: 200 | 201, data: JsonSchema = {}) {
@@ -133,6 +145,20 @@ function operation(summary: string, options: Options = {}): Operation {
 	};
 }
 
+/**
+ * Says of every operation that changes something how it can be refused, and gives the ones that take
+ * nothing an empty body that may be left out, so that a client still says it is sending JSON.
+ */
+function describeChanges(paths: Record<string, Record<string, Operation>>) {
+	for (const item of Object.values(paths)) {
+		for (const [method, each] of Object.entries(item)) {
+			if (method === 'get') continue;
+			Object.assign(each.responses, changeErrors);
+			each.requestBody ??= { required: false, ...content({ type: 'object' }) };
+		}
+	}
+}
+
 /** An address with `{id}` in it, and the parameter for that on each of its methods. */
 function byId(item: Record<string, Operation>): Record<string, Operation> {
 	for (const each of Object.values(item)) each.parameters = [pathParameter('id')];
@@ -191,7 +217,7 @@ export function openapiDocument() {
 		'/api/v1/tasks': {
 			get: operation('Tasks, the soonest due first.', { query: taskListQuery }),
 			post: operation('Add a task.', {
-				body: taskInput,
+				body: taskRequest,
 				note: 'Give either dueStart and dueEnd, or an anchor to an event, not both.',
 				status: 201
 			})
@@ -226,6 +252,8 @@ export function openapiDocument() {
 			}
 		}
 	};
+
+	describeChanges(paths);
 
 	return {
 		openapi: '3.1.0',

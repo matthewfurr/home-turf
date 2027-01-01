@@ -14,6 +14,9 @@ const DEVELOPMENT_SECRET = 'development-only-secret-never-use-in-production';
 
 /** Every API key starts with this, so that one can be told apart from other secrets. */
 export const API_KEY_PREFIX = 'ht_';
+/** How many characters follow the prefix. The plugin takes them from a-z and A-Z. */
+const API_KEY_LENGTH = 64;
+export const API_KEY_SHAPE = new RegExp(`^${API_KEY_PREFIX}[A-Za-z]{${API_KEY_LENGTH}}$`);
 export const API_KEY_REQUESTS_PER_MINUTE = 300;
 
 /**
@@ -77,6 +80,7 @@ export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
 		plugins: [
 			apiKey({
 				defaultPrefix: API_KEY_PREFIX,
+				defaultKeyLength: API_KEY_LENGTH,
 				requireName: true,
 				maximumNameLength: MAX_KEY_NAME,
 				// Only a hash is stored, and none of the key's own characters beside it.

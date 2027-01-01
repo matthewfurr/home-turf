@@ -15,6 +15,13 @@ const statuses: Record<ErrorCode, number> = {
 	rate_limited: 429
 };
 
+/** An `invalid` body that is refused for its size alone, which has a status of its own. */
+class TooLarge extends AppError {
+	constructor() {
+		super('invalid', 'The body is too large.');
+	}
+}
+
 // No CORS headers: this is for servers and scripts, not other sites' pages.
 function send(body: unknown, status: number, headers: Record<string, string> = {}): Response {
 	return new Response(JSON.stringify(body), {
@@ -46,7 +53,8 @@ export function fail(err: unknown): Response {
 	if (code === 'unauthorized') headers['www-authenticate'] = 'Bearer';
 	// A key's requests are filled up again within the minute.
 	if (code === 'rate_limited') headers['retry-after'] = '60';
-	return send({ error: { code, message, fields } }, statuses[code], headers);
+	const status = err instanceof TooLarge ? 413 : statuses[code];
+	return send({ error: { code, message, fields } }, status, headers);
 }
 
 /** For a method a route does not have. `allow` names the ones it does. */
@@ -84,9 +92,10 @@ export async function readBody<T>(
 	schema: z.ZodType<T>,
 	{ optional = false } = {}
 ): Promise<T> {
-	// Reading fails for a body over the server's size limit, among other things.
-	const text = await request.text().catch(() => {
-		throw new AppError('invalid', 'The body could not be read. It may be too large.');
+	// The server's size limit shows as a failure to read, with the status on it.
+	const text = await request.text().catch((error: { status?: unknown }) => {
+		if (error.status === 413) throw new TooLarge();
+		throw new AppError('invalid', 'The body could not be read.');
 	});
 	let body: unknown = {};
 	if (text !== '' || !optional) {

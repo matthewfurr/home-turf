@@ -1,9 +1,13 @@
 import { inspect } from 'node:util';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { fail } from '../api/respond';
 import { CLIENT_ADDRESS_HEADER } from '../auth/client-address';
 import { createAuth } from '../auth/core';
 import type { Actor } from '../context';
+import * as schema from '../db/schema';
 import { apikey, session, user } from '../db/schema';
 import { setupTestDb } from '../testing/db';
 import { acceptInvite, createInvite, createOwner, removeMember } from './accounts';
@@ -195,5 +199,71 @@ describe('API keys', () => {
 		}
 		expect(await t.db.$count(apikey)).toBe(count);
 		expect(await actorFromApiKey(t.db, k.key)).toMatchObject({ name: 'Home Assistant' });
+	});
+
+	/** A key of the right shape that was never made. */
+	const unknownKey = `ht_${'a'.repeat(64)}`;
+
+	function collectLog(): string[] {
+		const lines: string[] = [];
+		for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+			vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+				lines.push(inspect(args, { depth: 10 }));
+			});
+		}
+		return lines;
+	}
+
+	/** A database nothing is listening for. */
+	const unreachable = () =>
+		drizzle(postgres('postgres://127.0.0.1:1/none', { connect_timeout: 2 }), { schema });
+
+	test('when the database cannot be reached, a key is not called dead', async () => {
+		const k = await make();
+		const lines = collectLog();
+		const error: unknown = await actorFromApiKey(unreachable(), k.key).catch((e: unknown) => e);
+		expect(error).toMatchObject({ name: 'AppError', code: 'unavailable' });
+		const res = fail(error);
+		expect(res.status).toBe(503);
+		expect(res.headers.get('www-authenticate')).toBeNull();
+		expect(lines.join('\n')).not.toContain(k.key);
+		expect(lines.join('\n')).not.toContain((await row(k.id)).key);
+	});
+
+	test('a key that is there but cannot be marked as used is not called dead', async () => {
+		const k = await make();
+		collectLog();
+		await t.db.execute(sql`
+			create function refuse_write() returns trigger language plpgsql
+			as $$ begin raise exception 'read only'; end $$`);
+		await t.db.execute(
+			sql`create trigger refuse before update on apikey for each row execute function refuse_write()`
+		);
+		try {
+			await expect(actorFromApiKey(t.db, k.key)).rejects.toMatchObject({ code: 'unavailable' });
+			// An unknown key is still only that.
+			expect(await actorFromApiKey(t.db, unknownKey)).toBeNull();
+		} finally {
+			await t.db.execute(sql`drop function refuse_write cascade`);
+		}
+		expect(await actorFromApiKey(t.db, k.key)).toMatchObject({ id: k.id });
+	});
+
+	test('a value that cannot be a key is refused without being looked up or logged', async () => {
+		const k = await make();
+		const lines = collectLog();
+		const junk = [
+			'nonsense',
+			'ht_nonsense',
+			`xx_${'a'.repeat(64)}`,
+			`ht_${'a'.repeat(63)}`,
+			`ht_${'a'.repeat(65)}`,
+			`ht_${'a'.repeat(63)}1`,
+			`${k.key} `
+		];
+		// A lookup would fail here, and the plugin would log that it had.
+		const nowhere = unreachable();
+		for (const value of junk) expect(await actorFromApiKey(nowhere, value), value).toBeNull();
+		expect(lines).toEqual([]);
 	});
 });

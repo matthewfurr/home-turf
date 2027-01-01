@@ -39,25 +39,40 @@ function endsBeforeStart(w: { dueStart?: string; dueEnd?: string }): boolean {
 }
 const orderMessage = "The end can't be before the start.";
 
+/** What a caller from outside may say about a new task. */
+const requested = {
+	title,
+	notes: notes.optional(),
+	areaId: areaId.optional(),
+	sourceUrl: webAddress.nullable().optional(),
+	dueStart: plainDate.optional(),
+	dueEnd: plainDate.optional(),
+	anchor: anchor.optional()
+};
+
+type Due = { dueStart?: string; dueEnd?: string; anchor?: unknown };
+
+/** Either both dates or an anchor, and never some of each. */
+function datesOrAnchor(input: Due): boolean {
+	return input.anchor
+		? input.dueStart === undefined && input.dueEnd === undefined
+		: input.dueStart !== undefined && input.dueEnd !== undefined;
+}
+const datesOrAnchorMessage = 'Give either a start and end date, or an event to follow.';
+
+/** For the API and forms. It has no `origin`, so what they make is always `manual`. */
+export const taskRequest = z
+	.object(requested)
+	.refine(datesOrAnchor, datesOrAnchorMessage)
+	.refine((input) => !endsBeforeStart(input), { path: ['dueEnd'], message: orderMessage });
+
+/** What `createTask` takes. The app's own code can also say that a rule or the AI made a task. */
 export const taskInput = z
 	.object({
-		title,
-		notes: notes.optional(),
-		areaId: areaId.optional(),
-		origin: z.enum(taskOrigins, 'Choose where this came from.').optional(),
-		sourceUrl: webAddress.nullable().optional(),
-		dueStart: plainDate.optional(),
-		dueEnd: plainDate.optional(),
-		anchor: anchor.optional()
+		...requested,
+		origin: z.enum(taskOrigins, 'Choose where this came from.').optional()
 	})
-	// Either both dates or an anchor, and never some of each.
-	.refine(
-		(input) =>
-			input.anchor
-				? input.dueStart === undefined && input.dueEnd === undefined
-				: input.dueStart !== undefined && input.dueEnd !== undefined,
-		'Give either a start and end date, or an event to follow.'
-	)
+	.refine(datesOrAnchor, datesOrAnchorMessage)
 	.refine((input) => !endsBeforeStart(input), { path: ['dueEnd'], message: orderMessage });
 
 export const taskPatch = z.object({ title, notes, areaId }).partial();

@@ -85,4 +85,29 @@ describe('the OpenAPI document', () => {
 			properties: { error: { required: ['code', 'message'] } }
 		});
 	});
+
+	test('tells a client what a change has to send, and how it can be refused', () => {
+		for (const [address, item] of Object.entries(document.paths)) {
+			for (const [method, operation] of Object.entries(item)) {
+				const name = `${method} ${address}`;
+				const changes = method !== 'get';
+				expect('403' in operation.responses, name).toBe(changes);
+				expect('413' in operation.responses, name).toBe(changes);
+				// A body, if only an optional one, so that a client sends Content-Type.
+				expect(Boolean(operation.requestBody?.content['application/json']), name).toBe(changes);
+			}
+		}
+		for (const address of ['skip', 'reopen', 'done']) {
+			const { requestBody } = document.paths[`/api/v1/tasks/{id}/${address}`].post;
+			expect(requestBody?.required, address).toBe(false);
+		}
+		expect(document.paths['/api/v1/tasks/{id}'].delete.requestBody?.required).toBe(false);
+		expect(document.paths['/api/v1/tasks'].get.responses).toHaveProperty('503');
+		expect(document.info.description).toMatch(/308/);
+	});
+
+	test('does not offer a caller the say on where a task came from', () => {
+		const body = document.paths['/api/v1/tasks'].post.requestBody!.content['application/json'];
+		expect(body.schema.properties).not.toHaveProperty('origin');
+	});
 });

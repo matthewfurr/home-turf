@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { fieldErrors } from '../server/forms';
-import { taskForm } from './tasks';
+import { taskForm, taskInput, taskRequest } from './tasks';
 
 // A form sends every field it has, the ones for the way that was not chosen included.
 const fields = {
@@ -58,4 +58,12 @@ test('each problem is named by the field it is in', () => {
 		offsetDays: 'Use a whole number of days from -730 to 730.'
 	});
 	expect(errors({ when: 'whenever' })).toEqual({ when: 'Choose when it is due.' });
+});
+
+test('neither a form nor an API body can say where a task came from', () => {
+	expect(taskForm.parse({ ...fields, origin: 'ai' })).not.toHaveProperty('origin');
+	const body = { title: 'Mow', dueStart: '2027-03-01', dueEnd: '2027-03-01', origin: 'ai' };
+	expect(taskRequest.parse(body)).not.toHaveProperty('origin');
+	// The app's own code still can.
+	expect(taskInput.parse(body)).toMatchObject({ origin: 'ai' });
 });

@@ -40,6 +40,7 @@ type Row = {
 	title: string;
 	notes: string;
 	archivedAt: string | null;
+	origin: string;
 };
 type Problem = { code: string; fields?: Record<string, string> };
 
@@ -130,13 +131,15 @@ test('create, list and complete a task', async ({ request }) => {
 	const title = `Mow ${run}`;
 	const made = await request.post('/api/v1/tasks', {
 		headers,
-		data: { title, dueStart: today, dueEnd: today }
+		// Where a task came from is not the caller's to say.
+		data: { title, dueStart: today, dueEnd: today, origin: 'ai' }
 	});
 	expect(made.status()).toBe(201);
 	expect(made.headers()['cache-control']).toBe('no-store');
 	expect(made.headers()['content-type']).toBe('application/json; charset=utf-8');
 	expect(made.headers()['access-control-allow-origin']).toBeUndefined();
 	const { data } = await answer(made);
+	expect(data.origin).toBe('manual');
 
 	const listed = await request.get(`/api/v1/tasks?status=todo&from=${today}&to=${today}`, {
 		headers
@@ -408,4 +411,12 @@ test('keys are made and revoked without JavaScript', async ({ browser, request }
 	await revoke(page, 'e2e plain');
 	await expectUnauthorized(request, `Bearer ${key}`);
 	await context.close();
+});
+
+test('an address with a trailing slash is sent on, and a junk key is still just refused', async ({
+	request
+}) => {
+	const res = await request.get('/api/v1/tasks/', { headers, maxRedirects: 0 });
+	expect(res.status()).toBe(308);
+	await expectUnauthorized(request, `Bearer ${'x'.repeat(2000)}`);
 });
