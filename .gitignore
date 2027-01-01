@@ -26,6 +26,7 @@ devenv.local.yaml
 
 # Tests and scratch
 test-results
+playwright-report
 tmp/
 .superpowers/
 

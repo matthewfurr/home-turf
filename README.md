@@ -1,5 +1,7 @@
 # Home Turf
 
+[![CI](https://github.com/matthewfurr/home-turf/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/matthewfurr/home-turf/actions/workflows/ci.yml)
+
 Self-hosted web app for looking after your yard: square foot garden beds, lawn care, and plant and tree maintenance.
 
 Early days: the app is still being built, so there is not much to see yet.
@@ -144,6 +146,8 @@ devenv up      # starts Postgres (port 5433) and the dev server
 ```
 
 The app is at <http://localhost:5173>.
+
+On every pull request and push to `main`, CI type-checks, lints, validates the data files, runs the unit, integration and end-to-end tests, and builds the app and the Docker image.
 
 | Script                  | What it does                               |
 | ----------------------- | ------------------------------------------ |
