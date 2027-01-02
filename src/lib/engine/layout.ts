@@ -147,20 +147,21 @@ function layOutWhenever(
 	stored: OccurrenceIn[],
 	{ conditions, today }: LayoutInput
 ): OccurrenceOut[] {
-	const holds = conditions[step.id] ?? false;
+	const condition = conditions[step.id] ?? 'does_not_hold';
 	const outs = [...stored]
 		.sort((a, b) => a.number - b.number)
 		.map((o) => {
 			if (o.state !== 'open') return asStored(step, o);
 			const started = o.lines.some((l) => l.state === 'done');
 			const out = openOccurrence(step, o.number, storedPlan(o), o, today);
-			return { ...out, remove: !holds && !started };
+			// While it is not known, what is open stays: a late reading says nothing either way.
+			return { ...out, remove: condition === 'does_not_hold' && !started };
 		});
 
 	const isOpen = stored.some((o) => o.state === 'open');
 	const lastClosed = latestOf(stored.map((o) => o.closedOn));
 	const rested = lastClosed === null || diffDays(lastClosed, today) >= trigger.restDays;
-	if (holds && !isOpen && rested) {
+	if (condition === 'holds' && !isOpen && rested) {
 		const number = Math.max(0, ...stored.map((o) => o.number)) + 1;
 		const plan = planFromDay(today, trigger.windowDays);
 		outs.push(openOccurrence(step, number, plan, undefined, today));

@@ -96,6 +96,8 @@ export type OccurrenceIn = {
 	lines: LineIn[];
 };
 export type StepIn = { id: string; trigger: Trigger; items: { id: string; facts: ItemFacts }[] };
+/** Not known is when a day it looks back over has no reading, since that day could decide it. */
+export type Condition = 'holds' | 'does_not_hold' | 'not_known';
 export type LayoutInput = {
 	season: number;
 	today: PlainDate;
@@ -110,7 +112,8 @@ export type LayoutInput = {
 		}
 	>;
 	occurrences: OccurrenceIn[];
-	conditions: Record<string, boolean>; // by step id, for 'whenever'
+	// By step id, for 'whenever'. One that is not given does not hold.
+	conditions: Record<string, Condition>;
 	rules: Rule[];
 	choices: Choice[];
 	entries: Entry[]; // outside any program, and other runs

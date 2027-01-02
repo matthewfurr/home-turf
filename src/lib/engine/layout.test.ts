@@ -385,28 +385,46 @@ describe('a whenever step', () => {
 			restDays: 7
 		})
 	];
-	const raise = () => layOut(input({ today: '2027-06-10', steps: w, conditions: { w: true } }));
+	const raise = () => layOut(input({ today: '2027-06-10', steps: w, conditions: { w: 'holds' } }));
 
 	it('raises a whenever step when its condition holds, takes it away when it stops, and rests', () => {
 		const first = raise();
 		expect(dates(first)).toEqual([['w', '2027-06-10', '2027-06-10', '2027-06-16']]);
 		expect(first.occurrences[0].basis).not.toHaveProperty('from');
-		expect(layOut(feed(first, { conditions: { w: false } })).occurrences[0].remove).toBe(true);
+		expect(layOut(feed(first, { conditions: { w: 'does_not_hold' } })).occurrences[0].remove).toBe(
+			true
+		);
 		const close = { w: done('2027-06-11') };
 		expect(
-			layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-14' })).occurrences
+			layOut(feed(first, { conditions: { w: 'holds' }, close, today: '2027-06-14' })).occurrences
 		).toHaveLength(1);
 		expect(
-			layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-17' })).occurrences
+			layOut(feed(first, { conditions: { w: 'holds' }, close, today: '2027-06-17' })).occurrences
 		).toHaveLength(1);
-		const second = layOut(feed(first, { conditions: { w: true }, close, today: '2027-06-18' }));
+		const second = layOut(feed(first, { conditions: { w: 'holds' }, close, today: '2027-06-18' }));
 		expect(second.occurrences).toHaveLength(2);
 		expect(second.occurrences[1]).toMatchObject({ number: 2, expectedOn: '2027-06-18' });
 	});
 
 	it('raises nothing when its condition does not hold or is not given', () => {
-		expect(layOut(input({ steps: w, conditions: { w: false } })).occurrences).toEqual([]);
+		expect(layOut(input({ steps: w, conditions: { w: 'does_not_hold' } })).occurrences).toEqual([]);
 		expect(layOut(input({ steps: w })).occurrences).toEqual([]);
+	});
+
+	it('is left as it is while its condition is not known', () => {
+		const first = raise();
+		const r = layOut(feed(first, { conditions: { w: 'not_known' } }));
+		expect(r.occurrences).toEqual(first.occurrences);
+		const dayAfter = layOut(feed(first, { conditions: { w: 'not_known' }, today: '2027-06-11' }));
+		expect(dates(dayAfter)).toEqual(dates(first));
+		expect(dayAfter.occurrences[0].remove).toBe(false);
+	});
+
+	it('is not raised while its condition is not known', () => {
+		expect(layOut(input({ steps: w, conditions: { w: 'not_known' } })).occurrences).toEqual([]);
+		const again = { close: { w: done('2027-06-11') }, today: '2027-06-18' };
+		const r = layOut(feed(raise(), { ...again, conditions: { w: 'not_known' } }));
+		expect(r.occurrences).toHaveLength(1);
 	});
 
 	it('stays on the day it was raised while its condition holds', () => {
@@ -419,7 +437,7 @@ describe('a whenever step', () => {
 	it('stays when its condition stops, if something in it is already done', () => {
 		const r = layOut(
 			feed(raise(), {
-				conditions: { w: false },
+				conditions: { w: 'does_not_hold' },
 				close: { w: line('w-item', { state: 'done', doneOn: '2027-06-10' }) }
 			})
 		);
@@ -430,7 +448,7 @@ describe('a whenever step', () => {
 	it('is counted from at its latest, and leaves what follows it undated until it is raised', () => {
 		const steps = [...w, step('x', { kind: 'after', stepId: 'w', minDays: 5, maxDays: 9 })];
 		expect(layOut(input({ steps })).undated).toEqual([{ stepId: 'x', reason: 'follows_undated' }]);
-		const first = layOut(input({ today: '2027-06-10', steps, conditions: { w: true } }));
+		const first = layOut(input({ today: '2027-06-10', steps, conditions: { w: 'holds' } }));
 		expect(of(first, 'x').expectedOn).toBe('2027-06-15');
 		const second = layOut(feed(first, { close: { w: done('2027-06-11') }, today: '2027-06-18' }));
 		expect(of(second, 'x').expectedOn).toBe('2027-06-23');
@@ -668,7 +686,7 @@ describe('the rules along the timeline', () => {
 			}
 		};
 		const steps = [w, feedStep('f', '06-01', { fert: 3 })];
-		const raised = layOut(input({ steps, rules: [limit], conditions: { w: true } }));
+		const raised = layOut(input({ steps, rules: [limit], conditions: { w: 'holds' } }));
 		expect(of(raised, 'f').lines[0].leftOut).toBe(true);
 		const r = layOut(feed(raised, { conditions: {} }));
 		expect(of(r, 'w').remove).toBe(true);

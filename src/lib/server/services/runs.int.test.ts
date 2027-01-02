@@ -34,7 +34,7 @@ import {
 import { listLog } from './log';
 import { storeRain } from './rain';
 import { layOutAll, layOutProgram, layOutRun, readRun, type RunView } from './runs';
-import { completeTask, getTask, listTasks, rescheduleTask } from './tasks';
+import { completeTask, getTask, listTasks, rescheduleTask, updateTask } from './tasks';
 import { weekView } from './week';
 import { saveYard } from './yard';
 
@@ -411,6 +411,40 @@ describe('laying a run out', () => {
 		await storeRain(t.ctx(), [{ date: '2027-03-14', totalMm: 0 }]);
 		await oneStep({ trigger: dry });
 		expect(await listTasks(t.ctx(), {})).toEqual([]);
+	});
+
+	it('leaves a watering task as it is until the missing day is in', async () => {
+		await noRain();
+		await oneStep({ trigger: dry });
+		const [raised] = await listTasks(t.ctx(), {});
+		await updateTask(t.ctx(), raised.id, { notes: 'The back corner first.' });
+		// What it is, leaving out the basis, which comes to say that its day has passed.
+		const standing = async () => {
+			const { occurrences, lines, tasks } = await everything();
+			return { occurrences: occurrences.map((o) => ({ ...o, basis: null })), lines, tasks };
+		};
+		const before = await standing();
+		expect(before.tasks).toMatchObject([
+			{
+				id: raised.id,
+				notes: 'The back corner first.',
+				dueStart: '2027-03-15',
+				dueEnd: '2027-03-19'
+			}
+		]);
+
+		// The rain of March 15 is not in yet.
+		const nextDay = t.ctx(undefined, new Date('2027-03-16T16:00:00Z'));
+		await layOutAll(nextDay);
+		expect(await standing()).toEqual(before);
+
+		await storeRain(nextDay, [{ date: '2027-03-15', totalMm: 0 }]);
+		await layOutAll(nextDay);
+		expect(await standing()).toEqual(before);
+
+		await storeRain(nextDay, [{ date: '2027-03-15', totalMm: 10 }]);
+		await layOutAll(nextDay);
+		expect(await everything()).toEqual({ occurrences: [], lines: [], tasks: [] });
 	});
 
 	it('leaves an open step that loses its day as it is, and says so', async () => {

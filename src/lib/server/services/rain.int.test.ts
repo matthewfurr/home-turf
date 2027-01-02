@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { rainReading } from '../db/schema';
 import { setupTestDb } from '../testing/db';
-import { listRain, rainOver, storeRain } from './rain';
+import { listRain, storeRain } from './rain';
 
 const march = { from: '2027-03-01', to: '2027-03-31' };
 
@@ -43,17 +43,5 @@ describe('rainfall', () => {
 		await expect(listRain(t.ctx(), { from: '2027-03-01', to: 'soon' })).rejects.toMatchObject({
 			code: 'invalid'
 		});
-	});
-
-	it('sums the days before today, and says nothing when a day is missing', async () => {
-		await storeRain(t.ctx(), [
-			{ date: '2027-03-12', totalMm: 1 },
-			{ date: '2027-03-13', totalMm: 2 },
-			{ date: '2027-03-14', totalMm: 3 },
-			// Today is not one of the days before it.
-			{ date: '2027-03-15', totalMm: 50 }
-		]);
-		expect(await rainOver(t.ctx(), 3)).toBe(6);
-		expect(await rainOver(t.ctx(), 4)).toBeNull();
 	});
 });
