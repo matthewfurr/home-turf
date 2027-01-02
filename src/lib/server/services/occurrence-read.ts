@@ -1,6 +1,7 @@
 /** What a task says of the step it stands for. */
 import { eq, inArray, sql } from 'drizzle-orm';
-import type { Ctx } from '../context';
+import { isStorableText } from '../../schemas/text';
+import { AppError, type Ctx } from '../context';
 import { occurrence, occurrenceLine, program, programRun } from '../db/schema';
 import { findModule, modules, type ModuleRegistry } from '../engine/modules';
 
@@ -32,6 +33,27 @@ export async function occurrenceOfTask(
 		.innerJoin(programRun, eq(programRun.id, occurrence.runId))
 		.where(eq(occurrence.taskId, taskId));
 	return row ?? null;
+}
+
+/** The run that a line, or an occurrence, is in. */
+export async function runOfTarget(
+	ctx: Ctx,
+	target: { lineId: string } | { occurrenceId: string }
+): Promise<{ programId: string; season: number }> {
+	const missing = new AppError('not_found', 'There is no such line.');
+	const id = 'lineId' in target ? target.lineId : target.occurrenceId;
+	if (!isStorableText(id)) throw missing;
+	const runs = ctx.db
+		.select({ programId: programRun.programId, season: programRun.season })
+		.from(occurrence)
+		.innerJoin(programRun, eq(programRun.id, occurrence.runId));
+	const [row] = await ('lineId' in target
+		? runs
+				.innerJoin(occurrenceLine, eq(occurrenceLine.occurrenceId, occurrence.id))
+				.where(eq(occurrenceLine.id, id))
+		: runs.where(eq(occurrence.id, id)));
+	if (!row) throw missing;
+	return row;
 }
 
 /**

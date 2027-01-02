@@ -35,4 +35,14 @@ export const itemInput = z.object({
 
 export const itemPatch = itemInput.partial();
 
+const badSeason = 'Use a year from 1900 to 2200.';
+
+/** The year of a run, as an address gives it. */
+export const runAddress = z.object({
+	season: z
+		.string()
+		.refine((year) => /^\d{4}$/.test(year) && +year >= 1900 && +year <= 2200, badSeason)
+		.transform(Number)
+});
+
 export const programListQuery = z.object({ module: text().optional() });

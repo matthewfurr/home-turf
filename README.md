@@ -154,7 +154,7 @@ It prints a new password and signs that account out everywhere. If you are recov
 
 ### API
 
-Make keys in Settings → API keys. The API is described at `/api/v1/openapi.json`. Requests that change something must send `Content-Type: application/json`, even with an empty body (with Home Assistant's `rest_command`, set `content_type: 'application/json'`).
+Make keys in Settings → API keys. The API is described at `/api/v1/openapi.json`. Requests that change something must send `Content-Type: application/json`, even with an empty body (with Home Assistant's `rest_command`, set `content_type: 'application/json'`). It also covers programs and their steps and items, each season's run with its lines and the choices to keep an item against a rule, and daily rainfall. A program is made by its module, not through the API.
 
 ## Developing
 

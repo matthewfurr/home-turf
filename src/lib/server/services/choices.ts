@@ -4,6 +4,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { checkEntry } from '../../engine/checks';
 import type { Entry, Finding, Rule } from '../../engine/types';
+import { choiceInput } from '../../schemas/choices';
 import { plainDate } from '../../schemas/dates';
 import { isStorableText, text } from '../../schemas/text';
 import { AppError, type Ctx } from '../context';
@@ -13,10 +14,10 @@ import { checkInput } from '../forms';
 import { doneEntries } from './run-entries';
 import { holdRuns, layOutProgram } from './runs';
 
-/** The finding a choice is about: an item of a program, a rule and a subject. */
-type ChoiceKey = { itemId: string; ruleKey: string; subject: string };
+type ChoiceKey = z.infer<typeof choiceInput>;
 
-const choiceKey = z.object({ ruleKey: text(), subject: text() });
+// Without the item: an id the database cannot hold names no item, rather than being a bad field.
+const choiceKey = choiceInput.omit({ itemId: true });
 
 const outsideEntry = z.object({
 	on: plainDate,

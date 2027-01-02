@@ -1,6 +1,7 @@
 /** The OpenAPI description of `/api/v1`, made from the schemas the routes check requests with. */
 import { z } from 'zod';
 import { areaInput, areaPatch } from '../../schemas/areas';
+import { choiceInput } from '../../schemas/choices';
 import { plainDate } from '../../schemas/dates';
 import {
 	confirmation,
@@ -9,7 +10,15 @@ import {
 	eventPatch,
 	unconfirmation
 } from '../../schemas/events';
+import { lineCorrection, lineDone } from '../../schemas/lines';
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../schemas/page';
+import {
+	itemInput,
+	itemPatch,
+	programListQuery,
+	stepInput,
+	stepPatch
+} from '../../schemas/programs';
 import { rainListQuery } from '../../schemas/rain';
 import { soilListQuery } from '../../schemas/soil';
 import {
@@ -161,10 +170,66 @@ function describeChanges(paths: Record<string, Record<string, Operation>>) {
 	}
 }
 
-/** An address with `{id}` in it, and the parameter for that on each of its methods. */
-function byId(item: Record<string, Operation>): Record<string, Operation> {
-	for (const each of Object.values(item)) each.parameters = [pathParameter('id')];
+/** An address with names in braces in it, and the parameters for them on each of its methods. */
+function withParameters(
+	parameters: unknown[],
+	item: Record<string, Operation>
+): Record<string, Operation> {
+	for (const each of Object.values(item)) each.parameters = parameters;
 	return item;
+}
+
+const byId = (item: Record<string, Operation>) => withParameters([pathParameter('id')], item);
+
+const season = {
+	name: 'season',
+	in: 'path',
+	required: true,
+	schema: { type: 'integer', minimum: 1900, maximum: 2200 }
+};
+
+const taskData: JsonSchema = {
+	type: 'object',
+	properties: {
+		occurrence: {
+			type: ['object', 'null'],
+			description: "The program step a task stands for. Null for a task that is no step's.",
+			properties: {
+				id: { type: 'string' },
+				programId: { type: 'string' },
+				season: { type: 'integer' },
+				stepId: { type: 'string' },
+				linesDone: { type: 'integer', description: 'Lines that are left out are not counted.' },
+				linesTotal: { type: 'integer', description: 'Lines that are left out are not counted.' },
+				href: { type: 'string', description: "The module's page for it." }
+			}
+		}
+	}
+};
+
+const runAfter = 'Answers with the run as it now stands.';
+
+/** Marking done, skipping and putting back, for an address that names one line or an item's lines. */
+function lineActions(
+	address: string,
+	parameters: unknown[],
+	what: string
+): Record<string, Record<string, Operation>> {
+	return {
+		[`${address}/done`]: withParameters(parameters, {
+			post: operation(`Mark ${what} done. ${runAfter}`, {
+				body: lineDone,
+				optional: true,
+				note: 'Without a date, today where the yard is.'
+			})
+		}),
+		[`${address}/skip`]: withParameters(parameters, {
+			post: operation(`Skip ${what}. ${runAfter}`)
+		}),
+		[`${address}/put-back`]: withParameters(parameters, {
+			post: operation(`Put ${what} back to do. ${runAfter}`)
+		})
+	};
 }
 
 const celsius = { type: 'number', description: 'In degrees Celsius.' };
@@ -288,7 +353,10 @@ export function openapiDocument() {
 			post: operation('Take a confirmation back.', { body: unconfirmation })
 		}),
 		'/api/v1/tasks': {
-			get: operation('Tasks, the soonest due first.', { query: taskListQuery }),
+			get: operation('Tasks, the soonest due first.', {
+				query: taskListQuery,
+				data: { type: 'array', items: taskData }
+			}),
 			post: operation('Add a task.', {
 				body: taskRequest,
 				note: 'Give either dueStart and dueEnd, or an anchor to an event, not both.',
@@ -296,7 +364,7 @@ export function openapiDocument() {
 			})
 		},
 		'/api/v1/tasks/{id}': byId({
-			get: operation('One task.'),
+			get: operation('One task.', { data: taskData }),
 			patch: operation('Change what a task says and where it is.', { body: taskPatch }),
 			delete: operation('Delete a task. The log keeps what it says about it.')
 		}),
@@ -307,6 +375,60 @@ export function openapiDocument() {
 		'/api/v1/tasks/{id}/reopen': byId({ post: operation('Put a task back to do.') }),
 		'/api/v1/tasks/{id}/reschedule': byId({
 			post: operation('Move a task by hand.', { body: taskWindow })
+		}),
+		'/api/v1/programs': {
+			get: operation(
+				'Programs, with their steps and items. A program is made by its module, not through the API.',
+				{ query: programListQuery }
+			)
+		},
+		'/api/v1/programs/{id}': byId({
+			get: operation('One program, with its steps and items.')
+		}),
+		'/api/v1/programs/{id}/steps': byId({
+			post: operation('Add a step to a program.', { body: stepInput, status: 201 })
+		}),
+		'/api/v1/program-steps/{id}': byId({
+			patch: operation('Change or reorder a step.', { body: stepPatch }),
+			delete: operation('Delete a step.')
+		}),
+		'/api/v1/program-steps/{id}/items': byId({
+			post: operation('Add an item to a step.', {
+				body: itemInput,
+				note: "What `payload` holds is for the program's module to say.",
+				status: 201
+			})
+		}),
+		'/api/v1/program-items/{id}': byId({
+			patch: operation('Change or reorder an item.', { body: itemPatch }),
+			delete: operation('Delete an item.')
+		}),
+		'/api/v1/programs/{id}/runs/{season}': withParameters([pathParameter('id'), season], {
+			get: operation(
+				"A program's run for a season: every occurrence with its window, its best-case window, " +
+					'why it is where it is, its items and their findings, and the totals.'
+			)
+		}),
+		'/api/v1/lines/{id}': byId({
+			patch: operation(`Correct a line that is done. ${runAfter}`, { body: lineCorrection })
+		}),
+		...lineActions('/api/v1/lines/{id}', [pathParameter('id')], 'a line'),
+		...lineActions(
+			'/api/v1/occurrences/{id}/items/{itemId}',
+			[pathParameter('id'), pathParameter('itemId')],
+			"an item's lines"
+		),
+		'/api/v1/programs/{id}/choices': byId({
+			post: operation(
+				"Keep an item against a rule. Answers with this year's run, or null if there is none.",
+				{ body: choiceInput }
+			)
+		}),
+		'/api/v1/programs/{id}/choices/take-back': byId({
+			post: operation(
+				"Take back a kept item. Answers with this year's run, or null if there is none.",
+				{ body: choiceInput }
+			)
 		}),
 		'/api/v1/log': {
 			get: operation('What was done, the oldest first.', { query: logListQuery })

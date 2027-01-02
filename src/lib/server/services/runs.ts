@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
 import { seriesFor } from '../../engine/triggers';
 import type { Basis, Finding, LayoutResult, Total } from '../../engine/types';
+import { isStorableText } from '../../schemas/text';
 import { AppError, type Ctx } from '../context';
 import { event, occurrence, occurrenceLine, program, programRun, programStep } from '../db/schema';
 import { measures, type MeasureRegistry } from '../engine/measures';
@@ -11,6 +12,7 @@ import { factsOf, findModule, modules, type ModuleRegistry } from '../engine/mod
 import { titleOf, workOut, type LineRow, type Registries } from './run-inputs';
 import { findRun, placedBefore, placingOrder, runsInOrder, type Run } from './run-order';
 import { writeRun } from './run-writes';
+import { yardToday } from './yard-read';
 
 export type RunView = {
 	programId: string;
@@ -232,7 +234,7 @@ export async function readRun(
 	registry: ModuleRegistry = modules,
 	measureRegistry: MeasureRegistry = measures
 ): Promise<RunView> {
-	const run = await findRun(ctx, programId, season);
+	const run = isStorableText(programId) ? await findRun(ctx, programId, season) : null;
 	if (!run) throw new AppError('not_found', 'There is no such run.');
 	const module = findModule(registry, run.module);
 	if (!module) throw new AppError('not_found', 'There is no such module.');
@@ -286,4 +288,16 @@ export async function readRun(
 		}
 	}
 	return { programId, season, occurrences, undated: result.undated, totals: result.totals };
+}
+
+/** This year's run of a program, or null if it has none. */
+export async function readCurrentRun(
+	ctx: Ctx,
+	programId: string,
+	registry: ModuleRegistry = modules,
+	measureRegistry: MeasureRegistry = measures
+): Promise<RunView | null> {
+	const season = Number((await yardToday(ctx)).slice(0, 4));
+	if (!(await findRun(ctx, programId, season))) return null;
+	return readRun(ctx, programId, season, registry, measureRegistry);
 }
