@@ -34,7 +34,7 @@ export function entriesFor(
 
 /**
  * What has already gone down on a subject, from the year before to the year after: what was done
- * outside any program, and what any run of the module's programs has done. Nothing that is only
+ * outside any program, and what any run of any program has done. Nothing that is only
  * planned, since what really happens has first call and the plans are then laid around it.
  */
 export function doneEntries(
@@ -44,15 +44,13 @@ export function doneEntries(
 	year: number,
 	registry: ModuleRegistry
 ): Promise<Entry[]> {
-	return gather(ctx, module, [subject], year, { programsOf: module.id }, registry);
+	return gather(ctx, module, [subject], year, {}, registry);
 }
 
 /** Which lines are gathered. Done ones always are; ones still to do only where `planned` says. */
 type Which = {
 	/** The run whose own lines are not wanted. */
 	except?: string;
-	/** Only the lines of this module's programs. */
-	programsOf?: string;
 	/** The lines still to do in the runs named, dated no earlier than today. */
 	planned?: { earlier: string[]; today: PlainDate };
 };
@@ -62,7 +60,7 @@ async function gather(
 	module: EngineModule,
 	subjects: string[],
 	year: number,
-	{ except, programsOf, planned: plans }: Which,
+	{ except, planned: plans }: Which,
 	registry: ModuleRegistry
 ): Promise<Entry[]> {
 	if (!subjects.length) return [];
@@ -86,7 +84,6 @@ async function gather(
 		.where(
 			and(
 				except === undefined ? undefined : ne(occurrence.runId, except),
-				programsOf === undefined ? undefined : eq(program.module, programsOf),
 				inArray(occurrenceLine.subject, subjects),
 				or(
 					and(

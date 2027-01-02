@@ -20,7 +20,7 @@ import { testModule } from '../testing/engine-module';
 import { createArea } from './areas';
 import { askAbout, keep, takeBack } from './choices';
 import { ensureYardEvents } from './events';
-import { addItem, addStep, createProgram, deleteItem } from './programs';
+import { addItem, addStep, createProgram, deleteItem, deleteStep } from './programs';
 import { layOutProgram, readRun, type RunView } from './runs';
 import { completeTask, getTask, listTasks } from './tasks';
 import { saveYard } from './yard';
@@ -68,6 +68,7 @@ beforeEach(async () => {
 });
 afterAll(async () => {
 	delete modules.test;
+	delete modules.other;
 	await t?.drop();
 });
 
@@ -95,10 +96,10 @@ const addFeed = (toStep: string, amount: number) =>
 	});
 
 /** A program whose one step holds one item, which is more than the rule allows. */
-async function feeding(minutes = 0) {
+async function feeding(minutes = 0, module = 'test') {
 	// Of two programs the older is placed first, so a second one has to be made later.
 	const at = new Date(t.ctx().now.getTime() + minutes * 60_000);
-	const made = await createProgram(t.ctx(undefined, at), { module: 'test', name: 'Lawn' });
+	const made = await createProgram(t.ctx(undefined, at), { module, name: 'Lawn' });
 	const step = await addStep(t.ctx(), made.id, {
 		trigger: { kind: 'date', on: '04-01', windowDays: 14 }
 	});
@@ -195,6 +196,12 @@ describe('keeping an item', () => {
 		await expect(keep(t.ctx(), p.id, choice())).rejects.toMatchObject({ code: 'not_found' });
 	});
 
+	it('refuses an item whose step is removed', async () => {
+		await deleteStep(t.ctx(), stepId);
+		await expect(keep(t.ctx(), p.id, choice())).rejects.toMatchObject({ code: 'not_found' });
+		expect(await chosen()).toEqual([]);
+	});
+
 	it('is remembered when made before there is anything to find', async () => {
 		use();
 		await keep(t.ctx(), p.id, choice());
@@ -233,6 +240,50 @@ describe('asking about something outside a program', () => {
 		};
 		expect((await ask(5)).map((f) => f.ruleKey)).toEqual(['feed:A', 'first', 'second']);
 		expect(asked).toHaveLength(2);
+	});
+
+	it('counts what a program of another module has done on the subject', async () => {
+		registry.other = { ...testModule().registry.test, id: 'other' };
+		modules.other = registry.other;
+		const theirs = await feeding(1, 'other');
+		await keep(t.ctx(), theirs.p.id, { ...choice(), itemId: theirs.itemId });
+		const done = line(await readRun(t.ctx(), theirs.p.id, 2027, registry), theirs.itemId);
+		await setDone(done.id, '2027-03-10');
+		expect(await ask(3)).toMatchObject([{ figures: { wouldReach: 8 } }]);
+	});
+
+	it('takes no rule from an archived program, but counts what it has done', async () => {
+		await keep(t.ctx(), p.id, choice());
+		await setDone(line(await run()).id, '2027-03-10');
+		await t.db.update(program).set({ archivedAt: t.ctx().now }).where(eq(program.id, p.id));
+		expect(await ask(3)).toEqual([]);
+
+		await feeding(1);
+		expect(await ask(3)).toMatchObject([{ figures: { wouldReach: 8 } }]);
+	});
+
+	it('takes the rules of a program that has no line on the subject yet', async () => {
+		await t.db.delete(occurrence);
+		expect(await ask(5)).toMatchObject([{ ruleKey: 'feed:A' }]);
+	});
+
+	it('applies both of two rules that one program gives under one key', async () => {
+		use(limit('feed:A', 4), limit('feed:A', 2));
+		expect(await ask(5)).toMatchObject([{ figures: { max: 4 } }, { figures: { max: 2 } }]);
+	});
+
+	it('refuses an entry that cannot be read', async () => {
+		const bad: Partial<Entry>[] = [
+			{ on: 'tomorrow' },
+			{ subject: 'a\0' },
+			{ tags: ['a\0'] },
+			{ contributions: [{ measure: 'n', amount: Infinity }] }
+		];
+		for (const part of bad) {
+			await expect(
+				askAbout(t.ctx(), 'test', { ...application(1), ...part }, registry)
+			).rejects.toMatchObject({ code: 'invalid' });
+		}
 	});
 
 	it('finds nothing for a subject no program covers', async () => {

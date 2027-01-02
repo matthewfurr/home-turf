@@ -1,30 +1,29 @@
 /** What the household decides about a finding, and what something outside a program would meet. */
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { checkEntry } from '../../engine/checks';
 import type { Entry, Finding, Rule } from '../../engine/types';
+import { plainDate } from '../../schemas/dates';
 import { isStorableText, text } from '../../schemas/text';
 import { AppError, type Ctx } from '../context';
-import {
-	findingChoice,
-	occurrence,
-	occurrenceLine,
-	program,
-	programItem,
-	programRun,
-	programStep
-} from '../db/schema';
+import { findingChoice, program, programItem, programStep } from '../db/schema';
 import { findModule, modules, type ModuleRegistry } from '../engine/modules';
 import { checkInput } from '../forms';
 import { doneEntries } from './run-entries';
-import { placingOrder } from './run-order';
 import { holdRuns, layOutProgram } from './runs';
 
 /** The finding a choice is about: an item of a program, a rule and a subject. */
 type ChoiceKey = { itemId: string; ruleKey: string; subject: string };
 
 const choiceKey = z.object({ ruleKey: text(), subject: text() });
+
+const outsideEntry = z.object({
+	on: plainDate,
+	subject: text(),
+	tags: z.array(text()),
+	contributions: z.array(z.object({ measure: text(), amount: z.number() }))
+});
 
 /**
  * Keeps an item on a subject despite a rule, from now on and in every year. It may be decided before
@@ -112,7 +111,7 @@ async function requireItem(ctx: Ctx, programId: string, itemId: string): Promise
 
 /**
  * What something done outside any program would meet, by the rules of every program of the module
- * that has the subject that year, against what has already gone down. It writes nothing.
+ * that is not archived, against what has already gone down. It writes nothing.
  */
 export async function askAbout(
 	ctx: Ctx,
@@ -122,39 +121,27 @@ export async function askAbout(
 ): Promise<Finding[]> {
 	const module = findModule(registry, moduleId);
 	if (!module) throw new AppError('not_found', 'There is no such module.');
-	// Nothing can be stored under such a subject, so no program has it.
-	if (!isStorableText(entry.subject)) return [];
-	const season = Number(entry.on.slice(0, 4));
+	const asked = checkInput(outsideEntry, entry);
+	const season = Number(asked.on.slice(0, 4));
 
-	const covering = await ctx.db
-		.selectDistinct({
-			programId: program.id,
-			createdAt: program.createdAt,
-			season: programRun.season
-		})
-		.from(programRun)
-		.innerJoin(program, eq(program.id, programRun.programId))
-		.innerJoin(occurrence, eq(occurrence.runId, programRun.id))
-		.innerJoin(occurrenceLine, eq(occurrenceLine.occurrenceId, occurrence.id))
-		.where(
-			and(
-				eq(program.module, moduleId),
-				eq(programRun.season, season),
-				eq(occurrenceLine.subject, entry.subject)
-			)
-		)
-		.orderBy(...placingOrder);
-	if (!covering.length) return [];
+	const programs = await ctx.db
+		.select({ programId: program.id })
+		.from(program)
+		.where(and(eq(program.module, moduleId), isNull(program.archivedAt)))
+		.orderBy(asc(program.createdAt), asc(program.id));
 
-	// Two programs can give the same rule. The older one's is used.
-	const rules = new Map<string, Rule>();
-	for (const { programId } of covering) {
-		for (const rule of await module.rules(ctx, { programId, season })) {
-			if (rule.kind === 'together' || rule.subject !== entry.subject) continue;
-			if (!rules.has(rule.key)) rules.set(rule.key, rule);
-		}
+	const rules: Rule[] = [];
+	// Two programs can give the same rule, and the older one's is used. One program's own rules are
+	// all applied, as the layout applies them.
+	const taken = new Set<string>();
+	for (const { programId } of programs) {
+		const own = (await module.rules(ctx, { programId, season })).filter(
+			(rule) => rule.kind !== 'together' && rule.subject === asked.subject && !taken.has(rule.key)
+		);
+		for (const rule of own) taken.add(rule.key);
+		rules.push(...own);
 	}
 
-	const entries = await doneEntries(ctx, module, entry.subject, season, registry);
-	return checkEntry({ entry, entries, rules: [...rules.values()] });
+	const entries = await doneEntries(ctx, module, asked.subject, season, registry);
+	return checkEntry({ entry: asked, entries, rules });
 }
