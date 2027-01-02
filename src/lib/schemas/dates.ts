@@ -14,3 +14,9 @@ function isPlainDate(value: string): boolean {
 
 /** A calendar date, 'YYYY-MM-DD', from 1900 to 2200. */
 export const plainDate = z.string(message).refine(isPlainDate, message);
+
+/** A day that comes round each year. 2000 was a leap year, so 29 February counts. */
+export function isMonthDay(value: string): boolean {
+	const date = new Date(`2000-${value}T00:00:00Z`);
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(5, 10) === value;
+}

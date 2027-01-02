@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, test } from 'vitest';
 import type { Actor } from '../context';
@@ -78,7 +79,12 @@ describe('frost events', () => {
 			expectedStart: '2027-03-20',
 			expectedEnd: '2027-03-20',
 			actualStart: null,
-			actualEnd: null
+			actualEnd: null,
+			series: '',
+			watch: null,
+			actualBy: null,
+			expectedBy: null,
+			fallback: null
 		});
 		expect(evs[1].title).toBe('First fall frost');
 		expect(await t.db.$count(event)).toBe(4); // 2027, and 2028 from saving the yard
@@ -228,7 +234,12 @@ describe('events', () => {
 			subjectType: 'yard',
 			subjectId: null,
 			actualStart: null,
-			actualEnd: null
+			actualEnd: null,
+			series: '',
+			watch: null,
+			actualBy: null,
+			expectedBy: null,
+			fallback: null
 		});
 		const done = await confirmEvent(t.ctx(), bloom.id, { edge: 'end', date: '2027-04-02' });
 		expect([done.actualStart, done.actualEnd]).toEqual([null, '2027-04-02']);
@@ -521,6 +532,76 @@ describe('unconfirmEvent', () => {
 		await expect(unconfirmEvent(t.ctx(), 'x', { edge: 'both' })).rejects.toMatchObject({
 			code: 'not_found'
 		});
+	});
+});
+
+describe('milestones', () => {
+	const row = (series: string) => ({
+		id: randomUUID(),
+		kind: 'milestone' as const,
+		title: 'm',
+		subjectType: 'yard' as const,
+		series,
+		year: 2027,
+		expectedStart: '2027-02-24',
+		expectedEnd: '2027-02-24'
+	});
+	const add = async () => {
+		const values = row('milestone:soil_temp:rises:12.8');
+		await t.db.insert(event).values(values);
+		return values.id;
+	};
+
+	it('keeps two milestones in one year apart by their series, and refuses the same one twice', async () => {
+		await t.db.insert(event).values(row('milestone:soil_temp:rises:12.8'));
+		await t.db.insert(event).values(row('milestone:soil_temp:falls:21.1'));
+		await expect(
+			t.db.insert(event).values(row('milestone:soil_temp:rises:12.8'))
+		).rejects.toThrow();
+	});
+
+	it('still makes one frost event of each kind a year', async () => {
+		await saveYard(t.ctx(), profile);
+		await ensureYardEvents(t.ctx(), 2027);
+		await ensureYardEvents(t.ctx(), 2027);
+		expect(await t.db.$count(event, eq(event.year, 2027))).toBe(2);
+	});
+
+	it('can only be confirmed, not edited or deleted', async () => {
+		const id = await add();
+		const bed = await createArea(t.ctx(), { name: 'Front bed', kind: 'bed' });
+		for (const patch of [
+			{ title: 'Other' },
+			{ expectedStart: '2027-02-23' },
+			{ subjectType: 'area' as const, subjectId: bed.id }
+		]) {
+			await expect(updateEvent(t.ctx(), id, patch)).rejects.toMatchObject({
+				code: 'invalid',
+				message: 'A milestone comes from the readings. Only confirm it here.'
+			});
+		}
+		await expect(deleteEvent(t.ctx(), id)).rejects.toMatchObject({
+			code: 'invalid',
+			message: 'A milestone cannot be deleted.'
+		});
+	});
+
+	it('records that a date was confirmed by hand, until it is cleared', async () => {
+		const id = await add();
+		const done = await confirmEvent(t.ctx(), id, { edge: 'both', date: '2027-02-26' });
+		expect(done.actualBy).toBe('hand');
+		const cleared = await unconfirmEvent(t.ctx(), id, { edge: 'both' });
+		expect(cleared.actualBy).toBeNull();
+	});
+
+	it("takes the engine's confirmation over when a hand corrects it", async () => {
+		const id = await add();
+		await t.db
+			.update(event)
+			.set({ actualStart: '2027-02-25', actualEnd: '2027-02-25', actualBy: 'engine' })
+			.where(eq(event.id, id));
+		const done = await updateEvent(t.ctx(), id, { actualStart: '2027-02-27' });
+		expect(done.actualBy).toBe('hand');
 	});
 });
 

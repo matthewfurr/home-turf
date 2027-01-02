@@ -16,7 +16,7 @@ import {
 import { countAnchoredTasks, getTask, listTasks } from '#lib/server/services/tasks.ts';
 import { yardToday } from '#lib/server/services/yard.ts';
 import { change, ifThere, refusal, toolActions } from '#lib/server/tool-actions.ts';
-import { edgeDate, isFrostDate } from '#lib/tasks/anchor.ts';
+import { edgeDate, isFixed } from '#lib/tasks/anchor.ts';
 import { calendarHref, readAddress, type CalendarAddress } from './address';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -56,8 +56,8 @@ export const load: PageServerLoad = async ({ locals, url, depends }) => {
 			...address,
 			month,
 			day,
-			// A frost date has no forms to open.
-			event: event && (isFrostDate(event) ? { id: event.id } : openEvent),
+			// A frost date or a milestone has no forms to open.
+			event: event && (isFixed(event) ? { id: event.id } : openEvent),
 			task: task && openTask
 		} satisfies CalendarAddress,
 		event,

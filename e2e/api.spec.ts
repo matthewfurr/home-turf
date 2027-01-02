@@ -300,6 +300,27 @@ test('areas, the yard, the log and soil readings are there', async ({ request })
 	}
 });
 
+// The app ships no module, so there are no programs and every id is unknown.
+test('programs, runs and lines are there', async ({ request }) => {
+	const listed = await request.get('/api/v1/programs', { headers });
+	expect([listed.status(), await listed.json()]).toEqual([200, { data: [] }]);
+
+	const missing = await request.get('/api/v1/programs/nope', { headers });
+	expect(missing.status()).toBe(404);
+	expect((await answer(missing)).error.code).toBe('not_found');
+
+	const season = await request.get('/api/v1/programs/nope/runs/20x7', { headers });
+	expect(season.status()).toBe(422);
+	expect((await answer(season)).error.fields).toHaveProperty('season');
+
+	const unsigned = await request.post('/api/v1/lines/nope/done', {
+		headers: { 'content-type': 'application/json' }
+	});
+	expect(unsigned.status()).toBe(401);
+	expect((await request.post('/api/v1/lines/nope/done', { headers })).status()).toBe(404);
+	expect((await request.get('/api/v1/programs/%00/runs/2027', { headers })).status()).toBe(404);
+});
+
 test('the description is public', async ({ request }) => {
 	const res = await request.get('/api/v1/openapi.json');
 	expect(res.status()).toBe(200);

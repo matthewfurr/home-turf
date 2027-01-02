@@ -18,7 +18,7 @@ function days(min: number, max: number, message: string) {
 }
 
 const offsetMessage = 'Use a whole number of days from -730 to 730.';
-const offsetDays = days(-730, 730, offsetMessage);
+export const offsetDays = days(-730, 730, offsetMessage);
 const windowMessage = 'Use a whole number of days from 1 to 366.';
 const windowDays = days(1, 366, windowMessage);
 

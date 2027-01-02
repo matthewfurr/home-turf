@@ -3,12 +3,13 @@
 	import FlagIcon from '@lucide/svelte/icons/flag';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SnowflakeIcon from '@lucide/svelte/icons/snowflake';
+	import ThermometerIcon from '@lucide/svelte/icons/thermometer';
 	import { fillDay, layoutSpans, type SpanSegment } from '#lib/calendar/month.ts';
 	import { formatDate, formatLongDate, type PlainDate } from '#lib/dates.ts';
 	import type { Area } from '#lib/server/services/areas.ts';
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import type { Task } from '#lib/server/services/tasks.ts';
-	import { edgeDate, isFrostDate, isOneDay } from '#lib/tasks/anchor.ts';
+	import { edgeDate, isFrostDate, isMilestone, isOneDay } from '#lib/tasks/anchor.ts';
 	import { isLate, statusText } from '#lib/tasks/due-text.ts';
 	import { eventText } from '#lib/tasks/event-text.ts';
 	import EventShape from './EventShape.svelte';
@@ -203,7 +204,13 @@
 									continuesAfter={bar.continuesAfter}
 								/>
 								{#if oneDay}
-									{const Icon = $derived(isFrostDate(event) ? SnowflakeIcon : FlagIcon)}
+									{const Icon = $derived(
+										isFrostDate(event)
+											? SnowflakeIcon
+											: isMilestone(event)
+												? ThermometerIcon
+												: FlagIcon
+									)}
 									<Icon class="relative size-3 shrink-0" strokeWidth={2.75} aria-hidden="true" />
 								{:else if event.actualStart && !bar.continuesBefore}
 									<CheckIcon

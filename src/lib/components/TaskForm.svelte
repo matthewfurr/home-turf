@@ -50,6 +50,9 @@
 
 	const id = $props.id();
 
+	// A step's task has its title and area from its program, so only its notes are asked for.
+	const fromStep = $derived(Boolean(task?.occurrence));
+
 	// The fields keep what is typed in them, whatever is loaded again or refused around them.
 	const fields = $state(
 		untrack(() => ({
@@ -121,37 +124,39 @@
 
 	<div class={['grid gap-x-10 gap-y-6', !task && '@3xl:grid-cols-2']}>
 		<div class="flex min-w-0 flex-col gap-4">
-			<Field.Field data-invalid={errors.title ? true : undefined}>
-				<Field.Label for="{id}-title">Title</Field.Label>
-				<Input
-					id="{id}-title"
-					name="title"
-					bind:value={fields.title}
-					required
-					maxlength={MAX_TITLE}
-					autocomplete="off"
-					{...invalid('title')}
-				/>
-				{@render problem('title')}
-			</Field.Field>
+			{#if !fromStep}
+				<Field.Field data-invalid={errors.title ? true : undefined}>
+					<Field.Label for="{id}-title">Title</Field.Label>
+					<Input
+						id="{id}-title"
+						name="title"
+						bind:value={fields.title}
+						required
+						maxlength={MAX_TITLE}
+						autocomplete="off"
+						{...invalid('title')}
+					/>
+					{@render problem('title')}
+				</Field.Field>
 
-			<Field.Field data-invalid={errors.areaId ? true : undefined}>
-				<Field.Label for="{id}-area">Area</Field.Label>
-				<!-- The browser's own select: it works without JavaScript. -->
-				<select
-					id="{id}-area"
-					name="areaId"
-					bind:value={fields.areaId}
-					class={selectClass}
-					{...invalid('areaId')}
-				>
-					<option value="">No area</option>
-					{#each areaChoices as area (area.id)}
-						<option value={area.id}>{area.name}</option>
-					{/each}
-				</select>
-				{@render problem('areaId')}
-			</Field.Field>
+				<Field.Field data-invalid={errors.areaId ? true : undefined}>
+					<Field.Label for="{id}-area">Area</Field.Label>
+					<!-- The browser's own select: it works without JavaScript. -->
+					<select
+						id="{id}-area"
+						name="areaId"
+						bind:value={fields.areaId}
+						class={selectClass}
+						{...invalid('areaId')}
+					>
+						<option value="">No area</option>
+						{#each areaChoices as area (area.id)}
+							<option value={area.id}>{area.name}</option>
+						{/each}
+					</select>
+					{@render problem('areaId')}
+				</Field.Field>
+			{/if}
 
 			<Field.Field data-invalid={errors.notes ? true : undefined}>
 				<Field.Label for="{id}-notes">Notes (optional)</Field.Label>

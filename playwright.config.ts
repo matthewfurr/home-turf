@@ -6,12 +6,14 @@ const origin = 'http://localhost:4173';
 const freshOrigin = 'http://localhost:4175';
 const acceptanceOrigin = 'http://localhost:4176';
 
-// The Open-Meteo stub answers place searches and forecasts, so no test reaches the internet.
+// The stub answers for Open-Meteo and Agromonitoring, so no test reaches the internet.
 const appEnv = (databaseUrl: string, appOrigin: string) => ({
 	DATABASE_URL: databaseUrl,
 	ORIGIN: appOrigin,
 	HOME_TURF_GEOCODING_URL: 'http://127.0.0.1:4174/v1/search',
-	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast'
+	HOME_TURF_FORECAST_URL: 'http://127.0.0.1:4174/v1/forecast',
+	HOME_TURF_HISTORY_URL: 'http://127.0.0.1:4174/v1/history',
+	HOME_TURF_AGRO_URL: 'http://127.0.0.1:4174/agro/1.0'
 });
 
 /** Another install from the same build: its own port and database. */
@@ -54,8 +56,15 @@ export default defineConfig({
 			// Starts signed in as the owner. A spec that signs out needs a session of its own (`signIn`).
 			// The yard is shared: no spec here may change it.
 			name: 'app',
-			testIgnore: ['setup.spec.ts', 'yard.spec.ts', 'acceptance.spec.ts'],
+			testIgnore: ['setup.spec.ts', 'yard.spec.ts', 'acceptance.spec.ts', 'milestone.spec.ts'],
 			dependencies: ['setup'],
+			use: { storageState: ownerSession }
+		},
+		{
+			// Moves the shared yard, which drops its readings, so it runs once the others are done.
+			name: 'moves-the-yard',
+			testMatch: 'milestone.spec.ts',
+			dependencies: ['app'],
 			use: { storageState: ownerSession }
 		},
 		{

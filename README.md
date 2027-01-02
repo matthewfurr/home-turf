@@ -7,7 +7,7 @@ Self-hosted web app for looking after your yard. The foundation is built; today 
 - A yard profile: location, USDA hardiness zone and average frost dates.
 - Events, such as a bloom or a frost date, and tasks. A task can follow an event, and moves when the event does.
 - This Week, which lists what is due and coming up, and a Calendar.
-- The daily soil temperature at your location.
+- The daily soil temperature at your location. It comes from Open-Meteo, or from Agromonitoring once the owner sets an Agromonitoring key in Settings → Yard. The key is used only to read that soil temperature. It is stored in the database, so it is also in every backup.
 - Accounts for your household by invite link, and an API for your own scripts and tools.
 
 Coming next, in this order: lawn care, then plants and trees, then square foot garden beds.
@@ -154,7 +154,7 @@ It prints a new password and signs that account out everywhere. If you are recov
 
 ### API
 
-Make keys in Settings → API keys. The API is described at `/api/v1/openapi.json`. Requests that change something must send `Content-Type: application/json`, even with an empty body (with Home Assistant's `rest_command`, set `content_type: 'application/json'`).
+Make keys in Settings → API keys. The API is described at `/api/v1/openapi.json`. Requests that change something must send `Content-Type: application/json`, even with an empty body (with Home Assistant's `rest_command`, set `content_type: 'application/json'`). The API also covers programs and their steps and items, each season's run with its lines and the choices to keep an item against a rule, and daily rainfall. A program is made by its module, not through the API.
 
 ## Developing
 

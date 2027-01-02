@@ -103,7 +103,8 @@ describe('anchored tasks', () => {
 			sourceUrl: null,
 			anchor: { eventId: bloom.id, edge: 'end', offsetDays: 0, windowDays: 21 },
 			pinned: false,
-			completedOn: null
+			completedOn: null,
+			occurrence: null
 		});
 		expect(await getTask(t.ctx(), trim.id)).toEqual(trim);
 	});

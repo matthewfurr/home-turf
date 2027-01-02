@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { dueText, isLate, isOverdue, savedText, statusText } from './due-text';
+import { dueText, isLate, isOverdue, progressText, savedText, statusText } from './due-text';
 
 // 2027-03-01 is a Monday.
 const today = '2027-03-01';
@@ -58,4 +58,11 @@ test('only a task that is still to do can be late', () => {
 test('savedText names the task and its dates', () => {
 	const task = { title: 'Mulch', dueStart: '2027-03-10', dueEnd: '2027-03-12' };
 	expect(savedText(task, today)).toBe('“Mulch” is saved, due Mar 10 to Mar 12.');
+});
+
+test('progressText counts the lines of a step that has more than one', () => {
+	expect(progressText({ linesDone: 2, linesTotal: 4 })).toBe('2 of 4 done');
+	expect(progressText({ linesDone: 0, linesTotal: 2 })).toBe('0 of 2 done');
+	expect(progressText({ linesDone: 0, linesTotal: 1 })).toBe('');
+	expect(progressText({ linesDone: 0, linesTotal: 0 })).toBe('');
 });

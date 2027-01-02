@@ -81,6 +81,9 @@ describe('the OpenAPI document', () => {
 		expect(document.info.description).toMatch(/Content-Type: application\/json/);
 		const soil = JSON.stringify(document.paths['/api/v1/soil-readings'].get);
 		expect(soil).toMatch(/degrees Celsius/);
+		expect(document.paths['/api/v1/rain-readings']).toHaveProperty('get');
+		const rain = JSON.stringify(document.paths['/api/v1/rain-readings']?.get);
+		expect(rain).toMatch(/millimeters/);
 		expect(document.components.schemas.Error).toMatchObject({
 			properties: { error: { required: ['code', 'message'] } }
 		});
@@ -104,6 +107,68 @@ describe('the OpenAPI document', () => {
 		expect(document.paths['/api/v1/tasks/{id}'].delete.requestBody?.required).toBe(false);
 		expect(document.paths['/api/v1/tasks'].get.responses).toHaveProperty('503');
 		expect(document.info.description).toMatch(/308/);
+	});
+
+	test('describes programs, runs, lines and choices', () => {
+		const expected: Record<string, string[]> = {
+			'/programs': ['get'],
+			'/programs/{id}': ['get'],
+			'/programs/{id}/steps': ['post'],
+			'/program-steps/{id}': ['patch', 'delete'],
+			'/program-steps/{id}/items': ['post'],
+			'/program-items/{id}': ['patch', 'delete'],
+			'/programs/{id}/runs/{season}': ['get'],
+			'/lines/{id}': ['patch'],
+			'/programs/{id}/choices': ['post'],
+			'/programs/{id}/choices/take-back': ['post']
+		};
+		for (const action of ['done', 'skip', 'put-back']) {
+			expected[`/lines/{id}/${action}`] = ['post'];
+			expected[`/occurrences/{id}/items/{itemId}/${action}`] = ['post'];
+		}
+		for (const [address, wanted] of Object.entries(expected)) {
+			const item = document.paths[`/api/v1${address}`];
+			expect(Object.keys(item ?? {}).sort(), address).toEqual([...wanted].sort());
+			// Every name in the address is a parameter of each method.
+			const names = [...address.matchAll(/\{(\w+)\}/g)].map(([, name]) => name);
+			for (const operation of Object.values(item)) {
+				const parameters = (operation.parameters ?? []) as { name: string; in: string }[];
+				expect(
+					parameters.filter((each) => each.in === 'path').map((each) => each.name),
+					address
+				).toEqual(names);
+			}
+		}
+		expect(document.paths['/api/v1/programs'].get.summary).toMatch(/made by its module/);
+	});
+
+	test('takes the bodies of programs, lines and choices from the route schemas', () => {
+		const body = (address: string, method: string) =>
+			document.paths[`/api/v1${address}`][method].requestBody!;
+		const schema = (address: string, method: string) =>
+			body(address, method).content['application/json'].schema;
+
+		expect(schema('/programs/{id}/steps', 'post').required).toEqual(['trigger']);
+		expect(schema('/program-steps/{id}', 'patch').properties).toHaveProperty('trigger');
+		expect(schema('/program-steps/{id}/items', 'post').required).toEqual(['payload']);
+		expect(schema('/program-items/{id}', 'patch').properties).toHaveProperty('payload');
+		expect(schema('/lines/{id}', 'patch').properties).toHaveProperty('on');
+		expect(body('/lines/{id}', 'patch').required).toBe(true);
+		for (const address of ['/lines/{id}/done', '/occurrences/{id}/items/{itemId}/done']) {
+			expect(schema(address, 'post').properties, address).toHaveProperty('details');
+			expect(body(address, 'post').required, address).toBe(false);
+		}
+		for (const address of ['/programs/{id}/choices', '/programs/{id}/choices/take-back']) {
+			expect(schema(address, 'post').required, address).toEqual(['itemId', 'ruleKey', 'subject']);
+		}
+	});
+
+	test('says which step a task stands for', () => {
+		for (const address of ['/api/v1/tasks', '/api/v1/tasks/{id}']) {
+			expect(JSON.stringify(document.paths[address].get.responses), address).toContain(
+				'"occurrence"'
+			);
+		}
 	});
 
 	test('does not offer a caller the say on where a task came from', () => {

@@ -3,6 +3,7 @@ import { baseEntry } from '../server/catalog/kinds';
 import { newAccountSchema, signInSchema } from './accounts';
 import { areaInput, areaPatch } from './areas';
 import { confirmation, eventForm, eventInput, eventPatch, eventRange } from './events';
+import { agroKeyInput } from './soil';
 import { anchorForm, completion, logFilter, taskFilter, taskInput, taskPatch } from './tasks';
 import { placeQuery, yardInput } from './yard';
 
@@ -61,6 +62,7 @@ describe.each(['a\0b', 'a\ud800b'])('text such as %j', (bad) => {
 			[taskFilter, { areaId: bad }, 'areaId'],
 			[logFilter, { taskId: bad }, 'taskId'],
 			[placeQuery, bad, ''],
+			[agroKeyInput, bad, ''],
 			[yardInput, { ...yard, name: bad }, 'name'],
 			[yardInput, { ...yard, placeName: bad }, 'placeName'],
 			[baseEntry, { slug: 'a', name: bad, sources: [] }, 'name'],

@@ -42,6 +42,21 @@ export async function checkAreaInUse(ctx: Ctx, id: string, field: string): Promi
 	throw new AppError('invalid', message, { [field]: message });
 }
 
+/** The yard has no id to give, and an area has to be named, known and in use. */
+export async function checkSubject(
+	ctx: Ctx,
+	subjectType: 'yard' | 'area',
+	subjectId: string | null
+): Promise<void> {
+	const refuse = (message: string) => new AppError('invalid', message, { subjectId: message });
+	if (subjectType === 'yard') {
+		if (subjectId !== null) throw refuse('The yard as a whole has no area.');
+		return;
+	}
+	if (subjectId === null) throw refuse('Choose an area.');
+	await checkAreaInUse(ctx, subjectId, 'subjectId');
+}
+
 /** By name. Archived areas are left out unless asked for. */
 export async function listAreas(ctx: Ctx, opts?: { includeArchived?: boolean }): Promise<Area[]> {
 	return ctx.db

@@ -16,7 +16,17 @@ export function isOneDay(e: Pick<YardEvent, 'expectedStart' | 'expectedEnd'>): b
 
 /** Whether an event is one of the frost dates, which belong to the yard profile and change there. */
 export function isFrostDate(e: Pick<YardEvent, 'kind'>): boolean {
-	return e.kind !== 'custom';
+	return e.kind === 'last_spring_frost' || e.kind === 'first_fall_frost';
+}
+
+/** Whether an event is a milestone, which the readings look after. */
+export function isMilestone(e: Pick<YardEvent, 'kind'>): boolean {
+	return e.kind === 'milestone';
+}
+
+/** Whether an event can only be confirmed here, never edited or deleted. */
+export function isFixed(e: Pick<YardEvent, 'kind'>): boolean {
+	return isFrostDate(e) || isMilestone(e);
 }
 
 /** The date of an event's edge: what happened if that is confirmed, what was expected if not. */

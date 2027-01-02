@@ -166,6 +166,9 @@ test('confirming a date too long ago to list says so, and keeps the keyboard', a
 	await expect(card).toBeFocused();
 	await expect(page.getByRole('status')).toContainText('Started');
 	await card.getByRole('button', { name: 'Undo started' }).click();
+	// Wait for the undo to land: the card then closes the date form and takes the keyboard, which
+	// would shut a form opened any sooner.
+	await expect(card).toBeFocused();
 	await card.getByText('On another date').click();
 	await card.getByLabel('Finished').check();
 	await card.getByLabel('Date').fill(addDays(today, -9));

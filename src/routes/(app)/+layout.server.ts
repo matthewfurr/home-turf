@@ -16,7 +16,9 @@ export const load: LayoutServerLoad = async ({ locals, depends }) => {
 	return {
 		today,
 		zone: yard?.hardinessZone,
-		soil: soil ? { temperature: formatTemperature(soil.meanC), date: soil.date } : undefined,
+		soil: soil
+			? { temperature: formatTemperature(soil.meanC), date: soil.date, source: soil.source }
+			: undefined,
 		lawnPattern: patternForDate(today),
 		user: actor.type === 'user' ? { name: actor.name } : undefined
 	};

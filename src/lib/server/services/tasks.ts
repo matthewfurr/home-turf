@@ -6,10 +6,22 @@ import { completion, taskFilter, taskInput, taskPatch, taskWindow } from '../../
 import { dueWindow, type Anchor } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { event, task } from '../db/schema';
+import { modules } from '../engine/modules';
 import { checkInput } from '../forms';
 import { checkAreaInUse } from './areas';
-import { addLogEntry, type LogEntry } from './log';
-import { yardToday } from './yard';
+import type { LogEntry } from './log';
+import { closeFromTask, layOutInPlace, reopenFromTask } from './lines';
+import { attachOccurrences, occurrenceOfTask, type TaskOccurrence } from './occurrence-read';
+import { holdRuns } from './runs';
+import {
+	changeTaskRow,
+	closeTaskRow,
+	dayDone,
+	reopenTaskRow,
+	taskNotFound,
+	type TaskRow
+} from './task-rows';
+import { yardToday } from './yard-read';
 
 export type TaskStatus = 'todo' | 'done' | 'skipped';
 export type TaskOrigin = 'manual' | 'rule' | 'ai';
@@ -26,6 +38,8 @@ export type Task = {
 	anchor: Anchor | null;
 	pinned: boolean;
 	completedOn: PlainDate | null;
+	/** The step of a program it stands for, and how far along that is. */
+	occurrence: TaskOccurrence | null;
 };
 export type TaskInput = {
 	title: string;
@@ -38,14 +52,8 @@ export type TaskInput = {
 	| { anchor: Omit<Anchor, 'windowDays'> & { windowDays?: number } }
 );
 
-type Row = typeof task.$inferSelect;
-
-function taskNotFound(): AppError {
-	return new AppError('not_found', 'There is no such task.');
-}
-
 /** The table keeps the four anchor columns all set or all empty. */
-function toAnchor(row: Row): Anchor | null {
+function toAnchor(row: TaskRow): Anchor | null {
 	const { anchorEventId, anchorEdge, anchorOffsetDays, anchorWindowDays } = row;
 	if (anchorEventId === null) return null;
 	return {
@@ -56,7 +64,8 @@ function toAnchor(row: Row): Anchor | null {
 	};
 }
 
-export function toTask(row: Row): Task {
+/** The row's own part of a task. `attachOccurrences` adds the rest. */
+export function toTask(row: TaskRow): Omit<Task, 'occurrence'> {
 	const { id, title, notes, areaId, dueStart, dueEnd } = row;
 	const { status, origin, sourceUrl, pinned, completedOn } = row;
 	return {
@@ -73,6 +82,11 @@ export function toTask(row: Row): Task {
 		pinned,
 		completedOn
 	};
+}
+
+async function wholeTask(ctx: Ctx, row: TaskRow): Promise<Task> {
+	const [whole] = await attachOccurrences(ctx, [toTask(row)]);
+	return whole;
 }
 
 /** An id the database cannot hold names no task, and asking it would only fail. */
@@ -97,17 +111,15 @@ async function holdEvent(ctx: Ctx, eventId: string) {
 }
 
 /** A task's row, held so that two changes at once cannot both act on the same status. */
-async function holdTask(ctx: Ctx, id: string): Promise<Row> {
+async function holdTask(ctx: Ctx, id: string): Promise<TaskRow> {
 	checkTaskId(id);
 	const [row] = await ctx.db.select().from(task).where(eq(task.id, id)).for('update');
 	if (!row) throw taskNotFound();
 	return row;
 }
 
-async function changeTask(ctx: Ctx, id: string, changes: Partial<Row>): Promise<Task> {
-	const [row] = await ctx.db.update(task).set(changes).where(eq(task.id, id)).returning();
-	if (!row) throw taskNotFound();
-	return toTask(row);
+async function changeTask(ctx: Ctx, id: string, changes: Partial<TaskRow>): Promise<Task> {
+	return wholeTask(ctx, await changeTaskRow(ctx, id, changes));
 }
 
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<Task> {
@@ -139,11 +151,14 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<Task> {
 				createdAt: ctx.now
 			})
 			.returning();
-		return toTask(row);
+		return { ...toTask(row), occurrence: null };
 	});
 }
 
-/** Changes what a task says and where it is. Its dates change through `rescheduleTask`. */
+/**
+ * Changes what a task says and where it is. Its dates change through `rescheduleTask`. The title and
+ * area of a step's task come from its program, so there only the notes can change.
+ */
 export async function updateTask(
 	ctx: Ctx,
 	id: string,
@@ -156,6 +171,12 @@ export async function updateTask(
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
 		const current = await holdTask(inTx, id);
+		// A form sends every field, so one that is as it was is no change.
+		const { title = current.title, areaId = current.areaId } = changes;
+		const isRenamedOrMoved = title !== current.title || areaId !== current.areaId;
+		if (isRenamedOrMoved && (await occurrenceOfTask(inTx, id))) {
+			throw new AppError('conflict', 'This comes from a program. Change it there.');
+		}
 		// A task keeps an area that has since been archived, so only a new one is checked.
 		if (changes.areaId != null && changes.areaId !== current.areaId) {
 			await checkAreaInUse(inTx, changes.areaId, 'areaId');
@@ -166,7 +187,8 @@ export async function updateTask(
 
 /**
  * Moves a task that is still to do by hand. From then on it stays where it was put, whatever its
- * event does.
+ * event does, and even if everything in its step is left out there. The steps that follow a step's
+ * task count from there.
  */
 export async function rescheduleTask(
 	ctx: Ctx,
@@ -176,15 +198,22 @@ export async function rescheduleTask(
 	const window = checkInput(taskWindow, w);
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
+		checkTaskId(id);
+		const step = await occurrenceOfTask(inTx, id);
+		// The runs before the task, the order a layout takes them in.
+		if (step) await holdRuns(inTx);
 		const current = await holdTask(inTx, id);
 		if (current.status !== 'todo') {
 			throw new AppError('conflict', `That task is already ${current.status}.`);
 		}
-		return changeTask(inTx, id, { ...window, pinned: true });
+		const moved = await changeTask(inTx, id, { ...window, pinned: true });
+		if (!step) return moved;
+		await layOutInPlace(inTx, step);
+		return getTask(inTx, id);
 	});
 }
 
-/** Marks a task that is still to do as done or skipped, and logs it. */
+/** Marks a task that is still to do as done or skipped, with the lines of its step, and logs it. */
 async function closeTask(
 	ctx: Ctx,
 	id: string,
@@ -194,20 +223,15 @@ async function closeTask(
 ): Promise<Task> {
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
+		checkTaskId(id);
+		if (await closeFromTask(inTx, id, action, occurredOn, modules, details)) {
+			return getTask(inTx, id);
+		}
 		const current = await holdTask(inTx, id);
 		if (current.status !== 'todo') {
 			throw new AppError('conflict', `That task is already ${current.status}.`);
 		}
-		const completedOn = action === 'done' ? occurredOn : null;
-		const closed = await changeTask(inTx, id, { status: action, completedOn });
-		await addLogEntry(inTx, {
-			taskId: id,
-			taskTitle: current.title,
-			action,
-			occurredOn,
-			details
-		});
-		return closed;
+		return wholeTask(inTx, await closeTaskRow(inTx, current, action, occurredOn, details));
 	});
 }
 
@@ -218,12 +242,7 @@ export async function completeTask(
 	opts: { on?: PlainDate; details?: Record<string, unknown> } = {}
 ): Promise<Task> {
 	const { on, details } = checkInput(completion, opts);
-	const today = await yardToday(ctx);
-	if (on !== undefined && on > today) {
-		const message = "A task can't be done on a day that hasn't come.";
-		throw new AppError('invalid', message, { on: message });
-	}
-	return closeTask(ctx, id, 'done', on ?? today, details);
+	return closeTask(ctx, id, 'done', await dayDone(ctx, on), details);
 }
 
 export async function skipTask(ctx: Ctx, id: string): Promise<Task> {
@@ -232,14 +251,15 @@ export async function skipTask(ctx: Ctx, id: string): Promise<Task> {
 
 /**
  * Puts a done or skipped task back to do. One that follows an event, and was not moved by hand,
- * takes the event's dates as they are now: it did not move while it was closed.
+ * takes the event's dates as they are now: it did not move while it was closed. A step's task takes
+ * every line with it, and keeps its own dates if all of them are then left out.
  */
 export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
-	const occurredOn = await yardToday(ctx);
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
 		// The event before the task, the order a change to the event takes them in.
 		const { anchor } = await getTask(inTx, id);
+		if (await reopenFromTask(inTx, id)) return getTask(inTx, id);
 		// An event deleted since the task was read leaves it unanchored, on the dates it has.
 		const followed = anchor && (await findHeldEvent(inTx, anchor.eventId));
 		const current = await holdTask(inTx, id);
@@ -247,24 +267,16 @@ export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 			throw new AppError('conflict', 'That task is still to do.');
 		}
 		const window = followed && !current.pinned ? dueWindow(followed, anchor) : {};
-		const reopened = await changeTask(inTx, id, {
-			status: 'todo',
-			completedOn: null,
-			...window
-		});
-		await addLogEntry(inTx, {
-			taskId: id,
-			taskTitle: current.title,
-			action: 'reopened',
-			occurredOn
-		});
-		return reopened;
+		return wholeTask(inTx, await reopenTaskRow(inTx, current, window));
 	});
 }
 
-/** Removes a task. What the log says about it stays. */
+/** Removes a task. What the log says about it stays. A step's would only be made again. */
 export async function deleteTask(ctx: Ctx, id: string): Promise<void> {
 	checkTaskId(id);
+	if (await occurrenceOfTask(ctx, id)) {
+		throw new AppError('conflict', 'This comes from a program. Skip it, or change the program.');
+	}
 	const [row] = await ctx.db.delete(task).where(eq(task.id, id)).returning({ id: task.id });
 	if (!row) throw taskNotFound();
 }
@@ -273,7 +285,7 @@ export async function getTask(ctx: Ctx, id: string): Promise<Task> {
 	checkTaskId(id);
 	const [row] = await ctx.db.select().from(task).where(eq(task.id, id));
 	if (!row) throw taskNotFound();
-	return toTask(row);
+	return wholeTask(ctx, row);
 }
 
 /** The soonest due first. `from` and `to` keep the tasks whose window overlaps them, both counted. */
@@ -303,7 +315,7 @@ export async function listTasks(
 		.orderBy(asc(task.dueStart), asc(task.dueEnd), asc(task.createdAt), asc(task.id))
 		.limit(limit ?? Number.MAX_SAFE_INTEGER)
 		.offset(offset ?? 0);
-	return rows.map(toTask);
+	return attachOccurrences(ctx, rows.map(toTask));
 }
 
 /** How many tasks follow an event, whatever their status. */
@@ -334,7 +346,7 @@ export async function recomputeAnchoredTasks(ctx: Ctx, eventId: string): Promise
 		for (const row of rows) {
 			const window = dueWindow(followed, toAnchor(row)!);
 			if (window.dueStart === row.dueStart && window.dueEnd === row.dueEnd) continue;
-			await changeTask(inTx, row.id, window);
+			await changeTaskRow(inTx, row.id, window);
 			moved++;
 		}
 		return moved;

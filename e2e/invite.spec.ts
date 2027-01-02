@@ -79,6 +79,16 @@ test('the owner invites someone, who joins as a member, and later removes them',
 	]);
 	await expect(member.getByRole('main').getByRole('button', { name: 'Sign out' })).toBeVisible();
 	await expectAccessible(member);
+	// The Agromonitoring key is the owner's alone. This is here rather than with the yard settings,
+	// where a second pending invite would get in the way of these specs.
+	await expect(member.getByLabel('Yard name')).toBeVisible();
+	await expect(member.getByLabel('Agromonitoring key')).toHaveCount(0);
+	const agro = await context.request.post('/settings/yard?/agro', {
+		form: { key: 'mine' },
+		headers: formHeaders,
+		maxRedirects: 0
+	});
+	expect(agro.status()).toBe(403);
 
 	// The link is spent, and the list shows neither it nor its token.
 	const visitor = await browser.newContext({ storageState: signedOut });

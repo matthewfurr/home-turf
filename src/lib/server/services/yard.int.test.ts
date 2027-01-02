@@ -1,6 +1,7 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor } from '../context';
-import { soilReading, yard } from '../db/schema';
+import { agroSample, rainReading, soilReading, yard } from '../db/schema';
 import { setupTestDb } from '../testing/db';
 import { getYard, saveYard, yardToday } from './yard';
 import { onYardMoved } from './yard-moved';
@@ -111,6 +112,48 @@ describe('when the yard is put somewhere else', () => {
 			expect(await t.db.$count(soilReading)).toBe(0);
 		}
 	);
+
+	it('drops rainfall and Agromonitoring samples along with soil readings', async () => {
+		await saveYard(t.ctx(), ok);
+		await t.db
+			.insert(rainReading)
+			.values({ date: '2027-03-14', source: 'open-meteo', totalMm: 4, fetchedAt: new Date() });
+		await t.db.insert(agroSample).values({ at: new Date(), t10C: 11 });
+		await saveYard(t.ctx(), { ...ok, name: 'Our yard' });
+		expect(await t.db.$count(rainReading)).toBe(1);
+		expect(await t.db.$count(agroSample)).toBe(1);
+		await saveYard(t.ctx(), { ...ok, latitude: 35 });
+		expect(await t.db.$count(rainReading)).toBe(0);
+		expect(await t.db.$count(agroSample)).toBe(0);
+	});
+
+	it('waits for readings being written for the old place, then drops them too', async () => {
+		await saveYard(t.ctx(), ok);
+		let moving: Promise<unknown> | undefined;
+		// A writer, which holds the yard row while it writes.
+		await t.db.transaction(async (tx) => {
+			await tx.select().from(yard).for('update');
+			moving = saveYard(t.ctx(), { ...ok, latitude: 35 });
+			await vi.waitFor(async () => {
+				const waiting = await t.db.execute(
+					sql`select 1 from pg_stat_activity
+						where datname = current_database() and wait_event_type = 'Lock'`
+				);
+				expect(waiting).toHaveLength(1);
+			});
+			await tx.insert(soilReading).values({
+				date: '2027-03-14',
+				depthCm: 6,
+				source: 'open-meteo',
+				meanC: 12,
+				minC: 10,
+				maxC: 14,
+				fetchedAt: new Date()
+			});
+		});
+		await moving;
+		expect(await t.db.$count(soilReading)).toBe(0);
+	});
 
 	it('asks only once the save can be read', async () => {
 		let seen: string | undefined;
