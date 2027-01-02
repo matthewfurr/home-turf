@@ -10,9 +10,9 @@ import { modules } from '../engine/modules';
 import { checkInput } from '../forms';
 import { checkAreaInUse } from './areas';
 import type { LogEntry } from './log';
-import { closeFromTask, reopenFromTask } from './lines';
+import { closeFromTask, layOutStillDue, reopenFromTask } from './lines';
 import { attachOccurrences, occurrenceOfTask, type TaskOccurrence } from './occurrence-read';
-import { holdRuns, layOutRun } from './runs';
+import { holdRuns } from './runs';
 import {
 	changeTaskRow,
 	closeTaskRow,
@@ -118,15 +118,6 @@ async function holdTask(ctx: Ctx, id: string): Promise<TaskRow> {
 	return row;
 }
 
-/**
- * A step's task once its run has been laid out. That can take the task away, when nothing in the
- * step is due any more: it is then given as it last was.
- */
-async function afterLayout(ctx: Ctx, last: Task): Promise<Task> {
-	const [row] = await ctx.db.select().from(task).where(eq(task.id, last.id));
-	return row ? wholeTask(ctx, row) : { ...last, occurrence: null };
-}
-
 async function changeTask(ctx: Ctx, id: string, changes: Partial<TaskRow>): Promise<Task> {
 	return wholeTask(ctx, await changeTaskRow(ctx, id, changes));
 }
@@ -196,7 +187,8 @@ export async function updateTask(
 
 /**
  * Moves a task that is still to do by hand. From then on it stays where it was put, whatever its
- * event does. The steps that follow a step's task count from there.
+ * event does. The steps that follow a step's task count from there. A step cannot go where nothing
+ * in it would be due.
  */
 export async function rescheduleTask(
 	ctx: Ctx,
@@ -216,8 +208,8 @@ export async function rescheduleTask(
 		}
 		const moved = await changeTask(inTx, id, { ...window, pinned: true });
 		if (!step) return moved;
-		await layOutRun(inTx, step.runId);
-		return afterLayout(inTx, moved);
+		await layOutStillDue(inTx, step);
+		return getTask(inTx, id);
 	});
 }
 
@@ -266,11 +258,8 @@ export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
 		// The event before the task, the order a change to the event takes them in.
-		const before = await getTask(inTx, id);
-		if (await reopenFromTask(inTx, id)) {
-			return afterLayout(inTx, { ...before, status: 'todo', completedOn: null });
-		}
-		const { anchor } = before;
+		const { anchor } = await getTask(inTx, id);
+		if (await reopenFromTask(inTx, id)) return getTask(inTx, id);
 		// An event deleted since the task was read leaves it unanchored, on the dates it has.
 		const followed = anchor && (await findHeldEvent(inTx, anchor.eventId));
 		const current = await holdTask(inTx, id);

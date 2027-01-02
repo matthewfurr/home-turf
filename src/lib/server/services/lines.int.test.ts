@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Rule, Trigger } from '../../engine/types';
 import {
 	event,
+	findingChoice,
 	logEntry,
 	occurrence,
 	occurrenceLine,
@@ -19,7 +20,7 @@ import { testModule } from '../testing/engine-module';
 import { ensureYardEvents } from './events';
 import { correctLine, markDone, markSkipped, putBack } from './lines';
 import { listLog } from './log';
-import { addItem, addStep, createProgram, updateItem } from './programs';
+import { addItem, addStep, createProgram, deleteItem, deleteStep, updateItem } from './programs';
 import { storeRain } from './rain';
 import { layOutAll, readRun } from './runs';
 import {
@@ -62,6 +63,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
 	await t.db.delete(logEntry);
+	await t.db.delete(findingChoice);
 	await t.db.delete(occurrence);
 	await t.db.delete(task);
 	await t.db.delete(programRun);
@@ -116,6 +118,24 @@ const summerOnly: Rule = {
 	from: '06-01',
 	to: '08-31'
 };
+const atMost = (subject: string, max: number): Rule => ({
+	...rule,
+	key: `limit ${subject}`,
+	kind: 'limit',
+	measure: 'n',
+	subject,
+	max
+});
+const keepB = () =>
+	t.db.insert(findingChoice).values({
+		id: 'choice',
+		itemId: itemB,
+		ruleKey: rule.key,
+		subject: 'A',
+		actorType: 'system',
+		actorName: 'Home Turf',
+		decidedAt: t.ctx().now
+	});
 async function leaveOutB() {
 	use(summerOnly);
 	await layOutAll(t.ctx());
@@ -130,6 +150,12 @@ const told = () => changes.map((c) => [c.kind, c.lineId]);
 const row = async (id: string) =>
 	(await t.db.select().from(occurrenceLine).where(eq(occurrenceLine.id, id)))[0];
 const conflict = (message: string) => ({ code: 'conflict', message });
+const noPlace = conflict(
+	'That item is no longer in the program for this area, so it cannot be put back.'
+);
+const nothingDue = conflict(
+	'Every item left in this step would be left out. Keep them in the program first.'
+);
 
 describe('doing lines', () => {
 	it('does one line, then the rest, and closes the task on the day of the last', async () => {
@@ -195,6 +221,43 @@ describe('doing lines', () => {
 		expect(await logged()).toEqual(['done']);
 	});
 
+	it('closes the step when what was just done leaves the rest out', async () => {
+		use(atMost('A', 4));
+		await updateItem(t.ctx(), itemB, {
+			payload: { label: 'b', subjects: ['A'], adds: [{ measure: 'n', amount: 2 }] }
+		});
+		expect((await theStep()).lines[2].leftOut).toBe(false);
+		// More went down than was planned, which leaves no room for b.
+		const plain = testModule().registry.test;
+		registry.test.describe = async (ctx, payload, programId, details) => {
+			const facts = await plain.describe(ctx, payload, programId);
+			const more = details?.more ? 1 : 0;
+			const contributions = facts.contributions.map((c) => ({ ...c, amount: c.amount + more }));
+			return { ...facts, contributions };
+		};
+		const input = { on: '2027-03-12', details: { more: true } };
+		await markDone(t.ctx(), { occurrenceId, itemId: itemA }, input, registry);
+		expect(await theStep()).toMatchObject({
+			state: 'done',
+			closedOn: '2027-03-12',
+			taskId,
+			lines: [
+				{ state: 'done' },
+				{ state: 'done' },
+				{ id: bOnA, state: 'todo', leftOut: true, findings: [{ effect: 'left_out' }] }
+			]
+		});
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+			status: 'done',
+			completedOn: '2027-03-12'
+		});
+		expect(await logged()).toEqual(['done']);
+		const before = await thisYear();
+		await layOutAll(t.ctx());
+		expect(await thisYear()).toEqual(before);
+		expect(await nextExpected()).toBe('2027-04-09');
+	});
+
 	it('refuses to do a left-out line until it is kept, but skips it', async () => {
 		await leaveOutB();
 		const refusal = conflict('That is left out. Keep it first.');
@@ -227,6 +290,28 @@ describe('doing lines', () => {
 		await markSkipped(t.ctx(), { lineId: aOnA }, registry);
 		const positions = [aOnA, aOnB, bOnA].map(async (id) => (await row(id)).position);
 		expect(await Promise.all(positions)).toEqual([1, 2, 3]);
+	});
+
+	it('gives a new line a place of its own beside one that is done', async () => {
+		await markDone(t.ctx(), { lineId: bOnA }, {}, registry);
+		await updateItem(t.ctx(), itemA, { payload: { label: 'a', subjects: ['A', 'B', 'C'] } });
+		const rows = () =>
+			t.db.select().from(occurrenceLine).orderBy(occurrenceLine.occurrenceId, occurrenceLine.id);
+		const before = await rows();
+		const places = before
+			.filter((line) => line.occurrenceId === occurrenceId)
+			.map((line) => [line.subject, line.state, line.position]);
+		expect(places).toHaveLength(4);
+		expect(places).toEqual(
+			expect.arrayContaining([
+				['A', 'todo', 1],
+				['B', 'todo', 2],
+				['A', 'done', 3],
+				['C', 'todo', 4]
+			])
+		);
+		await layOutAll(t.ctx());
+		expect(await rows()).toEqual(before);
 	});
 
 	it('refuses a day that has not come', async () => {
@@ -337,7 +422,7 @@ describe('putting back', () => {
 		);
 	});
 
-	it('gives the task as it was when its step is no longer called for', async () => {
+	it('refuses to put back a step that is no longer called for', async () => {
 		await storeRain(
 			t.ctx(),
 			Array.from({ length: 21 }, (_, i) => ({
@@ -360,12 +445,86 @@ describe('putting back', () => {
 		const raised = (await thisYear()).occurrences.find((o) => o.stepId === step.id)!;
 		await completeTask(t.ctx(), raised.taskId!);
 		await storeRain(t.ctx(), [{ date: '2027-03-14', totalMm: 10 }]);
-		expect(await reopenTask(t.ctx(), raised.taskId!)).toMatchObject({
-			id: raised.taskId,
-			status: 'todo',
-			occurrence: null
+		await expect(reopenTask(t.ctx(), raised.taskId!)).rejects.toMatchObject(
+			conflict('That step is no longer called for.')
+		);
+		expect(await getTask(t.ctx(), raised.taskId!)).toMatchObject({ status: 'done' });
+	});
+
+	it('refuses to put back a line whose item no longer goes there', async () => {
+		await completeTask(t.ctx(), taskId);
+		await updateItem(t.ctx(), itemA, { payload: { label: 'a', subjects: ['A'] } });
+		const before = await theStep();
+		await expect(putBack(t.ctx(), { lineId: aOnB }, registry)).rejects.toMatchObject(noPlace);
+		await expect(putBack(t.ctx(), { occurrenceId, itemId: itemA }, registry)).rejects.toMatchObject(
+			noPlace
+		);
+		await expect(reopenTask(t.ctx(), taskId)).rejects.toMatchObject(noPlace);
+		expect(await theStep()).toEqual(before);
+		expect(before).toMatchObject({ state: 'done', lines: [{}, { id: aOnB, state: 'done' }, {}] });
+		expect(await logged()).toEqual(['done']);
+
+		// The others still have theirs.
+		await putBack(t.ctx(), { lineId: aOnA }, registry);
+		expect(await states()).toEqual(['todo', 'done', 'done']);
+	});
+
+	it('refuses to put back a line whose item has been deleted', async () => {
+		await completeTask(t.ctx(), taskId);
+		await deleteItem(t.ctx(), itemB);
+		await expect(putBack(t.ctx(), { lineId: bOnA }, registry)).rejects.toMatchObject(noPlace);
+		expect(await states()).toEqual(['done', 'done', 'done']);
+		// The step after counts from this one, so it has to go first.
+		await deleteStep(t.ctx(), (await thisYear()).occurrences[1].stepId);
+		await deleteStep(t.ctx(), stepId);
+		await expect(reopenTask(t.ctx(), taskId)).rejects.toMatchObject(noPlace);
+		expect(await logged()).toEqual(['done']);
+	});
+
+	it('opens the step again for a skipped line that was left out and has since been kept', async () => {
+		await leaveOutB();
+		await skipTask(t.ctx(), taskId);
+		await keepB();
+		await putBack(t.ctx(), { lineId: bOnA }, registry);
+		expect(await theStep()).toMatchObject({ state: 'open', lines: [{}, {}, { leftOut: false }] });
+		expect(await states()).toEqual(['skipped', 'skipped', 'todo']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+		expect(await logged()).toEqual(['skipped', 'reopened']);
+	});
+
+	it('opens the step again for a line that "done" passed over and has since been kept', async () => {
+		await leaveOutB();
+		await completeTask(t.ctx(), taskId);
+		await keepB();
+		changes.length = 0;
+		await putBack(t.ctx(), { lineId: bOnA }, registry);
+		expect(await states()).toEqual(['done', 'done', 'todo']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+		// The line itself was to do all along.
+		expect(changes).toEqual([]);
+		expect(await logged()).toEqual(['done', 'reopened']);
+	});
+
+	it('refuses to put back a line that would still be left out', async () => {
+		await leaveOutB();
+		await skipTask(t.ctx(), taskId);
+		const before = await theStep();
+		await expect(putBack(t.ctx(), { lineId: bOnA }, registry)).rejects.toMatchObject(nothingDue);
+		expect(await theStep()).toEqual(before);
+		expect(before.state).toBe('skipped');
+		expect(await logged()).toEqual(['skipped']);
+	});
+
+	it('refuses to put a task back when everything in it would be left out', async () => {
+		await completeTask(t.ctx(), taskId);
+		use(summerOnly, atMost('A', 0), atMost('B', 0));
+		await expect(reopenTask(t.ctx(), taskId)).rejects.toMatchObject(nothingDue);
+		expect(await states()).toEqual(['done', 'done', 'done']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+			status: 'done',
+			completedOn: '2027-03-15'
 		});
-		await expect(getTask(t.ctx(), raised.taskId!)).rejects.toMatchObject({ code: 'not_found' });
+		expect(await logged()).toEqual(['done']);
 	});
 });
 
@@ -383,6 +542,18 @@ describe('correcting', () => {
 			completedOn: '2027-03-01'
 		});
 		expect(await nextExpected()).toBe('2027-03-29');
+	});
+
+	it('does nothing when the correction is what is there already', async () => {
+		await markDone(t.ctx(), { lineId: aOnA }, { details: { pounds: 4 } }, registry);
+		changes.length = 0;
+		const described = vi.spyOn(registry.test, 'describe');
+		const same = { on: '2027-03-15', details: { pounds: 4 } };
+		await correctLine(t.ctx(), aOnA, same, registry);
+		await correctLine(t.ctx(), aOnA, { on: same.on }, registry);
+		// Neither the line nor its run was worked out again.
+		expect(described).not.toHaveBeenCalled();
+		expect(changes).toEqual([]);
 	});
 
 	it('fixes what a line counts for on the day it is done', async () => {
@@ -459,6 +630,19 @@ describe("a step's task", () => {
 		expect(await nextExpected()).toBe('2027-04-29');
 	});
 
+	it('cannot be moved to where nothing in it would be due', async () => {
+		use({ ...rule, kind: 'window', tag: 'spring', subject: 'A', from: '03-01', to: '05-31' });
+		const step = await addStep(t.ctx(), p.id, { trigger: on('05-01') });
+		await newItem(step.id, 'seed', ['A'], 0, ['spring']);
+		const own = (await thisYear()).occurrences.find((o) => o.stepId === step.id)!;
+		const before = await getTask(t.ctx(), own.taskId!);
+		await expect(
+			rescheduleTask(t.ctx(), before.id, { dueStart: '2027-07-01', dueEnd: '2027-07-02' })
+		).rejects.toMatchObject(nothingDue);
+		expect(await getTask(t.ctx(), before.id)).toEqual(before);
+		expect(before).toMatchObject({ dueStart: '2027-05-01', pinned: false });
+	});
+
 	it('stays where it was put by hand when it is done and put back', async () => {
 		const window = { dueStart: '2027-04-01', dueEnd: '2027-04-03' };
 		await rescheduleTask(t.ctx(), taskId, window);
@@ -482,6 +666,54 @@ describe('what goes wrong', () => {
 		await expect(completeTask(t.ctx(), taskId)).rejects.toThrow(message);
 		expect(await states()).toEqual(['todo', 'todo', 'todo']);
 		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+		expect(await logged()).toEqual([]);
+	});
+
+	it('takes back the lines before the one the module fails on', async () => {
+		const plain = modules.test;
+		let calls = 0;
+		modules.test = {
+			...plain,
+			onLine: (ctx, change) =>
+				++calls === 3 ? Promise.reject(new Error('No room.')) : plain.onLine(ctx, change)
+		};
+		await expect(completeTask(t.ctx(), taskId)).rejects.toThrow('No room.');
+		expect(calls).toBe(3);
+		expect(await states()).toEqual(['todo', 'todo', 'todo']);
+		expect(await row(aOnA)).toMatchObject({ doneOn: null, facts: null });
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+		expect(await logged()).toEqual([]);
+	});
+
+	it('leaves the step closed when the module fails on a line put back', async () => {
+		await completeTask(t.ctx(), taskId);
+		const before = await theStep();
+		const failing = testModule({ failOn: 'reopened' });
+		const message = 'The test module fails on "reopened".';
+		await expect(putBack(t.ctx(), { lineId: aOnA }, failing.registry)).rejects.toThrow(message);
+		modules.test = failing.registry.test;
+		await expect(reopenTask(t.ctx(), taskId)).rejects.toThrow(message);
+		expect(await theStep()).toEqual(before);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'done' });
+		expect(await logged()).toEqual(['done']);
+	});
+
+	it('takes back the task and its log entry when the layout after them fails', async () => {
+		const plain = modules.test;
+		let seen: unknown[] = [];
+		modules.test = {
+			...plain,
+			rules: async (ctx) => {
+				seen = (await listLog(ctx, { taskId })).map((entry) => entry.action);
+				throw new Error('No rules today.');
+			}
+		};
+		await expect(completeTask(t.ctx(), taskId)).rejects.toThrow('No rules today.');
+		modules.test = plain;
+		// It had been written by then.
+		expect(seen).toEqual(['done']);
+		expect(await states()).toEqual(['todo', 'todo', 'todo']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo', completedOn: null });
 		expect(await logged()).toEqual([]);
 	});
 

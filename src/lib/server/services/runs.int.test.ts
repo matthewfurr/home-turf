@@ -300,8 +300,7 @@ describe("a step's task", () => {
 		]);
 	});
 
-	it('stays where it was put by hand, even when that leaves nothing due', async () => {
-		use({ ...rule, kind: 'window', tag: 'n', subject: areaA, from: '03-01', to: '04-30' });
+	it('stays where it was put by hand, even when a rule then leaves nothing due', async () => {
 		const p = await newProgram();
 		const step = await addStep(t.ctx(), p.id, { trigger: on('04-01') });
 		await addItem(t.ctx(), step.id, {
@@ -309,6 +308,7 @@ describe("a step's task", () => {
 		});
 		const [first] = await listTasks(t.ctx(), {});
 		await rescheduleTask(t.ctx(), first.id, { dueStart: '2027-06-01', dueEnd: '2027-06-02' });
+		use({ ...rule, kind: 'window', tag: 'n', subject: areaA, from: '03-01', to: '04-30' });
 		await layOutAll(t.ctx());
 		const before = await everything();
 		expect(before.tasks.map((row) => row.dueStart)).toEqual(['2028-04-01']);

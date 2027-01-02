@@ -53,6 +53,11 @@ type LayOutOptions = {
 	rebase?: boolean;
 	/** Lays out every other run that shares a subject as well. On unless turned off. */
 	cascade?: boolean;
+	/**
+	 * The occurrence whose lines someone has just done, skipped or corrected. What is left out no
+	 * longer holds it open: if nothing else in it is left to do, it closes.
+	 */
+	actedOn?: string;
 };
 
 /** Makes the year's run of every program that is not archived, where there is none. */
@@ -149,7 +154,7 @@ export async function layOutRunsFollowing(
 async function layOutRuns(
 	ctx: Ctx,
 	runIds: string[],
-	{ rebase = false, cascade = true }: LayOutOptions,
+	{ rebase = false, cascade = true, actedOn }: LayOutOptions,
 	registries: Registries
 ): Promise<void> {
 	if (!runIds.length) return;
@@ -166,7 +171,7 @@ async function layOutRuns(
 			const before = await subjectsOf(inTx, [run.id]);
 			if (!named && !before.some((subject) => touched.has(subject))) continue;
 			if (!run.archived) {
-				await layOutOne(inTx, run, placedBefore(run, order), named && rebase, registries);
+				await layOutOne(inTx, run, placedBefore(run, order), named && rebase, registries, actedOn);
 			}
 			for (const subject of [...before, ...(await subjectsOf(inTx, [run.id]))]) {
 				touched.add(subject);
@@ -209,12 +214,13 @@ async function layOutOne(
 	run: Run,
 	earlier: string[],
 	rebase: boolean,
-	registries: Registries
+	registries: Registries,
+	actedOn?: string
 ): Promise<void> {
 	const module = findModule(registries.modules, run.module);
 	// A module that is gone may have left programs behind. What they planned stays as it was.
 	if (!module) return;
-	const workedOut = await workOut(ctx, run, module, earlier, registries, true);
+	const workedOut = await workOut(ctx, run, module, earlier, registries, true, actedOn);
 	await writeRun(ctx, run, workedOut, rebase);
 }
 

@@ -7,6 +7,7 @@ import type {
 	ItemFacts,
 	LayoutInput,
 	LayoutResult,
+	LineOut,
 	OccurrenceIn,
 	OccurrenceOut
 } from '../../engine/types';
@@ -45,8 +46,8 @@ export type WorkedOut = {
 	items: ItemRow[];
 	/** As they are to be before the result is written: closed where that is due, and without `dropped`. */
 	stored: StoredOccurrence[];
-	/** The ids of the occurrences that are to close. */
-	closing: Set<string>;
+	/** The occurrences that are to close, by id, each with its lines as they last came out. */
+	closing: Map<string, LineOut[]>;
 	/** Lines to do that are to go, whatever the layout says. */
 	dropped: LineRow[];
 	/** The areas there are, archived or not. */
@@ -62,7 +63,8 @@ export function titleOf(step: { title: string; position: number }): string {
 /**
  * Lays a run out from everything stored that bears on it. `earlier` is the runs placed before it.
  * `toWrite` is for a result that will be stored: it holds the run's tasks, so that nobody closes or
- * moves one meanwhile, and closes the occurrences with nothing left to do.
+ * moves one meanwhile, and closes the occurrences with nothing left to do. `actedOn` is the one whose
+ * lines someone has just changed, where what is left out does not count as left to do.
  */
 export async function workOut(
 	ctx: Ctx,
@@ -70,7 +72,8 @@ export async function workOut(
 	module: EngineModule,
 	earlier: string[],
 	registries: Registries,
-	toWrite = false
+	toWrite = false,
+	actedOn?: string
 ): Promise<WorkedOut> {
 	const today = await yardToday(ctx);
 	if (toWrite) await holdTasks(ctx, run.id);
@@ -154,14 +157,18 @@ export async function workOut(
 		return layOut({ ...now, moduleFindings: [...now.moduleFindings, ...found] });
 	};
 	let result = await layOutNow();
-	const closing = new Set<string>();
+	const closing: WorkedOut['closing'] = new Map();
 	while (toWrite) {
-		const finished = stored.filter((o) => o.state === 'open' && isFinished(o, result));
+		const finished = stored.filter(
+			(o) => o.state === 'open' && isFinished(o, result, o.id === actedOn)
+		);
 		if (!finished.length) break;
 		for (const o of finished) {
-			dropped.push(...takeToDo(o));
+			const lines = result.occurrences.find((out) => isOf(out, o) && !out.remove)?.lines ?? [];
+			// What is left out stays in it, still to do, as when someone does the whole task.
+			dropped.push(...takeToDo(o, (l) => !lines.some((out) => isSameLine(out, l))));
 			close(o, today);
-			closing.add(o.id);
+			closing.set(o.id, lines);
 		}
 		// Later steps count from the day one was closed, and a rest starts then.
 		result = await layOutNow();
@@ -177,6 +184,11 @@ export function mayChange({ state, task }: StoredOccurrence): boolean {
 
 export function isOf(out: OccurrenceOut, stored: StoredOccurrence): boolean {
 	return out.stepId === stored.stepId && out.number === stored.number;
+}
+
+type LineKey = { itemId: string; subject: string };
+export function isSameLine(a: LineKey, b: LineKey): boolean {
+	return a.itemId === b.itemId && a.subject === b.subject;
 }
 
 /** The items that have left the program, themselves or with their step. */
@@ -197,17 +209,18 @@ function takeToDo(
 
 /**
  * Whether an open occurrence has lines and will have none left to do once the result is stored. One
- * that is left out is still to do: someone may yet say to keep it.
+ * that is left out is still to do, since someone may yet say to keep it, unless they have just acted
+ * on the rest.
  */
-function isFinished(stored: StoredOccurrence, result: LayoutResult): boolean {
+function isFinished(stored: StoredOccurrence, result: LayoutResult, actedOn: boolean): boolean {
 	const settled = stored.lines.filter((l) => l.state !== 'todo');
 	if (!settled.length) return false;
 	const out = result.occurrences.find((o) => isOf(o, stored));
 	const isUndated = result.undated.some((u) => u.stepId === stored.stepId);
 	if (!mayChange(stored) || (!out && isUndated)) return settled.length === stored.lines.length;
 	if (!out || out.remove) return true;
-	return out.lines.every((line) =>
-		settled.some((l) => l.itemId === line.itemId && l.subject === line.subject)
+	return out.lines.every(
+		(line) => (actedOn && line.leftOut) || settled.some((l) => isSameLine(l, line))
 	);
 }
 

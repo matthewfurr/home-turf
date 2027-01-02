@@ -7,6 +7,7 @@ import type { Ctx } from '../context';
 import { occurrence, occurrenceLine, task } from '../db/schema';
 import {
 	isOf,
+	isSameLine,
 	mayChange,
 	titleOf,
 	type LineRow,
@@ -33,7 +34,11 @@ export async function writeRun(
 
 	const undated = new Set(result.undated.map((u) => u.stepId));
 	for (const before of stored) {
-		if (closing.has(before.id)) await writeClosed(ctx, before);
+		const closedWith = closing.get(before.id);
+		if (closedWith) {
+			await writeLines(ctx, before.id, closedWith, before.lines, workedOut);
+			await writeClosed(ctx, before);
+		}
 		if (!mayChange(before)) continue;
 		const out = result.occurrences.find((o) => isOf(o, before));
 		if (out ? out.remove : !undated.has(before.stepId)) {
@@ -143,21 +148,19 @@ async function writeLines(
 	{ items }: WorkedOut
 ): Promise<Standing[]> {
 	const settled = before.filter((l) => l.state !== 'todo');
-	const isSame = (a: { itemId: string; subject: string }, b: typeof a) =>
-		a.itemId === b.itemId && a.subject === b.subject;
 	const standing: Standing[] = settled.map(({ subject }) => ({ subject, due: false }));
 
-	// A layout says nothing of a skipped line, which keeps its place among the others.
-	const skippedAt = new Set(before.filter((l) => l.state === 'skipped').map((l) => l.position));
+	// Those keep their places, and the lines to do are numbered around them.
+	const taken = new Set(settled.map((l) => l.position));
 	let position = 0;
 	for (const out of outs) {
+		if (settled.some((l) => isSameLine(l, out))) continue;
 		do position++;
-		while (skippedAt.has(position));
-		if (settled.some((l) => isSame(l, out))) continue;
+		while (taken.has(position));
 		const { itemId, subject, leftOut, findings } = out;
 		const { payload } = items.find((item) => item.id === itemId)!;
 		const next = { position, payload, leftOut, findings };
-		const stored = before.find((l) => isSame(l, out));
+		const stored = before.find((l) => isSameLine(l, out));
 		if (!stored) {
 			await ctx.db
 				.insert(occurrenceLine)
@@ -169,7 +172,7 @@ async function writeLines(
 	}
 	await deleteLines(
 		ctx,
-		before.filter((l) => l.state === 'todo' && !outs.some((out) => isSame(l, out)))
+		before.filter((l) => l.state === 'todo' && !outs.some((out) => isSameLine(l, out)))
 	);
 	return standing;
 }
@@ -234,7 +237,7 @@ async function writeTask(
 }
 
 /** Whether a row holds something other than what is to be stored in it. */
-function differs(row: Record<string, unknown>, next: Record<string, unknown>): boolean {
+export function differs(row: Record<string, unknown>, next: Record<string, unknown>): boolean {
 	// As the database would give it back: what is undefined is not stored.
 	const asStored = (value: unknown) =>
 		value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as unknown);

@@ -1,11 +1,19 @@
 /** What people do with the lines of a step, and the step and its task keeping up with them. */
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
 import type { ItemFacts } from '../../engine/types';
 import { lineCorrection, lineDone } from '../../schemas/lines';
 import { isStorableText } from '../../schemas/text';
 import { AppError, type Ctx } from '../context';
-import { occurrence, occurrenceLine, program, programRun, task } from '../db/schema';
+import {
+	occurrence,
+	occurrenceLine,
+	program,
+	programItem,
+	programRun,
+	programStep,
+	task
+} from '../db/schema';
 import {
 	factsOf,
 	findModule,
@@ -18,7 +26,7 @@ import { checkInput } from '../forms';
 import type { LogEntry } from './log';
 import { occurrenceOfTask } from './occurrence-read';
 import { close, storedOccurrences, type LineRow, type StoredOccurrence } from './run-inputs';
-import { writeClosed } from './run-writes';
+import { differs, writeClosed } from './run-writes';
 import { holdRuns, layOutRun } from './runs';
 import { changeTaskRow, dayDone, reopenTaskRow, taskNotFound } from './task-rows';
 import { yardToday } from './yard-read';
@@ -32,6 +40,7 @@ type Held = {
 	programId: string;
 	/** Undefined once the module is gone. There is then nobody to tell. */
 	module: EngineModule | undefined;
+	registry: ModuleRegistry;
 };
 
 /** Marks what is still to do of a line or an item as done: today, unless an earlier day is given. */
@@ -45,6 +54,7 @@ export async function markDone(
 	const day = await dayDone(ctx, on);
 	await changeTarget(ctx, target, registry, async (inTx, held, lines) => {
 		await doLines(inTx, held, toBeDone(lines), day, details);
+		await settle(inTx, held);
 	});
 }
 
@@ -56,10 +66,14 @@ export async function markSkipped(
 ): Promise<void> {
 	await changeTarget(ctx, target, registry, async (inTx, held, lines) => {
 		await skipLines(inTx, held, toDo(lines));
+		await settle(inTx, held);
 	});
 }
 
-/** Puts a line, or the lines of an item, back to do. What was recorded on each is kept. */
+/**
+ * Puts a line, or the lines of an item, back to do. What was recorded on each is kept. One that was
+ * left out when its step closed is to do already, and only opens the step again.
+ */
 export async function putBack(
 	ctx: Ctx,
 	target: LineTarget,
@@ -67,8 +81,11 @@ export async function putBack(
 ): Promise<void> {
 	await changeTarget(ctx, target, registry, async (inTx, held, lines) => {
 		const settled = lines.filter((line) => line.state !== 'todo');
-		if (!settled.length) throw new AppError('conflict', 'That is still to do.');
+		if (!settled.length && held.stored.state === 'open') {
+			throw new AppError('conflict', 'That is still to do.');
+		}
 		await reopenLines(inTx, held, settled);
+		await reopen(inTx, held, settled.length ? settled : lines);
 	});
 }
 
@@ -86,12 +103,15 @@ export async function correctLine(
 			throw new AppError('conflict', 'Only something that is done can be corrected.');
 		}
 		const details = corrected ?? line.details;
+		const doneOn = on ?? line.doneOn;
+		if (!differs(line, { doneOn, details })) return;
 		await changeLine(inTx, held, line, 'corrected', {
-			doneOn: on ?? line.doneOn,
+			doneOn,
 			details,
 			// One its module no longer takes still counts for what it did.
 			facts: (await describe(inTx, held, line, details)) ?? line.facts
 		});
+		await settle(inTx, held);
 	});
 }
 
@@ -107,19 +127,14 @@ export async function closeFromTask(
 	registry: ModuleRegistry = modules,
 	details?: LogEntry['details']
 ): Promise<boolean> {
-	return changeFromTask(
-		ctx,
-		taskId,
-		registry,
-		async (inTx, held) => {
-			const { state, task, lines } = held.stored;
-			const status = state === 'open' ? task?.status : state;
-			if (status !== 'todo') throw new AppError('conflict', `That task is already ${status}.`);
-			if (action === 'done') await doLines(inTx, held, toBeDone(lines), on);
-			else await skipLines(inTx, held, toDo(lines));
-		},
-		details
-	);
+	return changeFromTask(ctx, taskId, registry, async (inTx, held) => {
+		const { state, task, lines } = held.stored;
+		const status = state === 'open' ? task?.status : state;
+		if (status !== 'todo') throw new AppError('conflict', `That task is already ${status}.`);
+		if (action === 'done') await doLines(inTx, held, toBeDone(lines), on);
+		else await skipLines(inTx, held, toDo(lines));
+		await settle(inTx, held, details);
+	});
 }
 
 /** Puts a step's task back to do, with every line. False when the task is not a step's. */
@@ -131,12 +146,56 @@ export async function reopenFromTask(
 	return changeFromTask(ctx, taskId, registry, async (inTx, held) => {
 		const { task, lines } = held.stored;
 		if (task?.status === 'todo') throw new AppError('conflict', 'That task is still to do.');
-		await reopenLines(
-			inTx,
-			held,
-			lines.filter((line) => line.state !== 'todo')
-		);
+		const settled = lines.filter((line) => line.state !== 'todo');
+		await reopenLines(inTx, held, settled);
+		await reopen(inTx, held, settled);
 	});
+}
+
+/**
+ * Lays a run out after one of its steps was put back or moved by hand, and refuses that if it left
+ * the step with nothing due, or a line that was put back without a place. The caller's transaction
+ * is then undone: nobody should lose a task, or what was recorded, by putting it back.
+ */
+export async function layOutStillDue(
+	ctx: Ctx,
+	{ id, runId }: { id: string; runId: string },
+	linesBack: LineRow[] = [],
+	registry: ModuleRegistry = modules
+): Promise<void> {
+	await layOutRun(ctx, runId, {}, registry);
+	const [now] = await storedOccurrences(ctx, eq(occurrence.id, id));
+	if (!now && (await areInProgram(ctx, linesBack))) {
+		throw new AppError('conflict', 'That step is no longer called for.');
+	}
+	const isBack = ({ id }: LineRow) => now?.lines.some((l) => l.id === id && l.state === 'todo');
+	if (!linesBack.every(isBack)) {
+		const message =
+			'That item is no longer in the program for this area, so it cannot be put back.';
+		throw new AppError('conflict', message);
+	}
+	if (now?.state !== 'open' || !now.task) {
+		const message =
+			'Every item left in this step would be left out. Keep them in the program first.';
+		throw new AppError('conflict', message);
+	}
+}
+
+/** Whether the items of some lines are all still in their program. */
+async function areInProgram(ctx: Ctx, lines: LineRow[]): Promise<boolean> {
+	const ids = [...new Set(lines.map((line) => line.itemId))];
+	const kept = await ctx.db
+		.select({ id: programItem.id })
+		.from(programItem)
+		.innerJoin(programStep, eq(programStep.id, programItem.stepId))
+		.where(
+			and(
+				inArray(programItem.id, ids),
+				isNull(programItem.removedAt),
+				isNull(programStep.removedAt)
+			)
+		);
+	return kept.length === ids.length;
 }
 
 async function changeTarget(
@@ -163,8 +222,7 @@ async function changeFromTask(
 	ctx: Ctx,
 	taskId: string,
 	registry: ModuleRegistry,
-	change: (ctx: Ctx, held: Held) => Promise<void>,
-	details?: LogEntry['details']
+	change: (ctx: Ctx, held: Held) => Promise<void>
 ): Promise<boolean> {
 	// Read without holding anything, since the runs have to be held before the task is.
 	if (!(await occurrenceOfTask(ctx, taskId))) return false;
@@ -177,32 +235,27 @@ async function changeFromTask(
 			return found.id;
 		},
 		registry,
-		change,
-		details
+		change
 	);
 	return true;
 }
 
 /**
- * Makes a change to the lines of an occurrence, brings the occurrence and its task in line with
- * them, and lays the run out again, all or nothing. `find` gives the occurrence, and is only asked
+ * Makes a change to an occurrence, all or nothing: its lines, then the occurrence and its task to
+ * match them, then the rest of the run. `find` gives the occurrence, and is only asked
  * once the runs are held: another change can have taken it away before that.
  */
 async function changeOccurrence(
 	ctx: Ctx,
 	find: (ctx: Ctx) => Promise<string>,
 	registry: ModuleRegistry,
-	change: (ctx: Ctx, held: Held) => Promise<void>,
-	details?: LogEntry['details']
+	change: (ctx: Ctx, held: Held) => Promise<void>
 ): Promise<void> {
 	await ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
 		// Before the occurrence and its task, the order a layout takes them in.
 		await holdRuns(inTx);
-		const held = await holdOccurrence(inTx, await find(inTx), registry);
-		await change(inTx, held);
-		await settle(inTx, held.stored, details);
-		await layOutRun(inTx, held.stored.runId, {}, registry);
+		await change(inTx, await holdOccurrence(inTx, await find(inTx), registry));
 	});
 }
 
@@ -237,7 +290,7 @@ async function holdOccurrence(ctx: Ctx, id: string, registry: ModuleRegistry): P
 		await ctx.db.select({ id: task.id }).from(task).where(eq(task.id, row.taskId)).for('update');
 	}
 	const [stored] = await storedOccurrences(ctx, eq(occurrence.id, id));
-	return { stored, programId: row.programId, module: findModule(registry, row.module) };
+	return { stored, programId: row.programId, module: findModule(registry, row.module), registry };
 }
 
 function lineNotFound(): AppError {
@@ -313,32 +366,34 @@ async function changeLine(
 }
 
 /**
- * Brings an occurrence and its task in line with its lines, after someone has changed them. It is
- * over once something in it is done or skipped and nothing is due. One left out does not hold it
- * open here, as it does in a layout: whoever did the rest has seen that it was left out.
+ * Closes an occurrence and its task once someone's change has left nothing in it due, and lays the
+ * run out. What is left out does not hold it open here, as it does in any other layout: whoever did
+ * the rest has seen that it was left out. Where only the layout finds that the rest is now left out,
+ * it closes the occurrence itself, before it would take the task away.
  */
 async function settle(
 	ctx: Ctx,
-	stored: StoredOccurrence,
+	{ stored, registry }: Held,
 	details?: LogEntry['details']
 ): Promise<void> {
-	const isOver = !stored.lines.some(isDue) && stored.lines.some((line) => line.state !== 'todo');
-	if (!isOver) {
-		await reopen(ctx, stored);
-		return;
-	}
 	// A skipped step keeps the day it was skipped. A done one follows its last line, if corrected.
-	if (stored.state === 'skipped') return;
-	close(stored, await yardToday(ctx));
-	await writeClosed(ctx, stored, details);
-	const { task, closedOn } = stored;
-	if (task?.status === 'done' && task.completedOn !== closedOn) {
-		await changeTaskRow(ctx, task.id, { completedOn: closedOn });
+	if (!stored.lines.some(isDue) && stored.state !== 'skipped') {
+		close(stored, await yardToday(ctx));
+		await writeClosed(ctx, stored, details);
+		const { task, closedOn } = stored;
+		if (task?.status === 'done' && task.completedOn !== closedOn) {
+			await changeTaskRow(ctx, task.id, { completedOn: closedOn });
+		}
 	}
+	await layOutRun(ctx, stored.runId, { actedOn: stored.id }, registry);
 }
 
-/** Opens an occurrence and its task again, where they are closed. The layout then dates them. */
-async function reopen(ctx: Ctx, { id, state, task }: StoredOccurrence): Promise<void> {
+/**
+ * Opens an occurrence and its task again, where they are closed, for lines that were put back. The
+ * layout then dates them, and says afresh which lines are left out.
+ */
+async function reopen(ctx: Ctx, { stored, registry }: Held, linesBack: LineRow[]): Promise<void> {
+	const { id, state, task } = stored;
 	if (state !== 'open') {
 		await ctx.db
 			.update(occurrence)
@@ -346,4 +401,5 @@ async function reopen(ctx: Ctx, { id, state, task }: StoredOccurrence): Promise<
 			.where(eq(occurrence.id, id));
 	}
 	if (task && task.status !== 'todo') await reopenTaskRow(ctx, task);
+	await layOutStillDue(ctx, stored, linesBack, registry);
 }
