@@ -880,6 +880,59 @@ describe('the rules along the timeline', () => {
 			const closed = after(season, { r4: skipped('2027-08-10') });
 			expect(of(layOut({ ...closed, today }), 'r4').lapsed).toBe(false);
 		});
+
+		/** What a layout makes of each step: its day, and whether it is due or has lapsed. */
+		const outcome = (r: LayoutResult) =>
+			r.occurrences.map((o) => [o.stepId, o.expectedOn, o.due, o.lapsed]);
+
+		it('lapses though the new year has room for it under a yearly limit', () => {
+			const steps = [feedStep('r1', '04-01', { spring: 4 }), ...rounds];
+			const given = after(input({ steps, rules: [limit] }), { r1: done('2027-04-01') });
+			const atEnd = layOut({ ...given, today: '2027-12-31' });
+			expect(outcome(atEnd)).toEqual([
+				['r1', '2027-04-01', false, false],
+				['r4', '2027-08-10', false, false],
+				['r5', '2027-09-07', true, false]
+			]);
+			const r = layOut({ ...given, today: '2028-01-01' });
+			expect(outcome(r)).toEqual([
+				['r1', '2027-04-01', false, false],
+				['r4', '2027-08-10', false, true],
+				['r5', '2027-09-07', true, false]
+			]);
+			// It is closed with what left it out.
+			expect(of(r, 'r4').lines).toEqual(of(atEnd, 'r4').lines);
+			expect(r.totals).toEqual([{ ...total, applied: 4, planned: 4 }]);
+		});
+
+		it('lapses though its window is open again as the new year starts', () => {
+			const open = { ...feeding, from: '01-01' };
+			const r = layOut({ ...season, rules: [open], today: '2028-01-01' });
+			expect(outcome(r)).toEqual([
+				['r4', '2027-08-10', false, true],
+				['r5', '2027-09-07', true, false]
+			]);
+		});
+
+		it('lapses when what another run still planned at the end of its year left it out', () => {
+			const entry = {
+				subject: 'front',
+				tags: [],
+				contributions: [{ measure: 'n', amount: 4 }],
+				planned: true,
+				expectedOn: '2027-06-01'
+			};
+			const check = (today: PlainDate) =>
+				of(layOut({ ...season, rules: [limit], today, entries: [{ ...entry, on: today }] }), 'r4');
+			expect(check('2027-12-31')).toMatchObject({ due: false, lapsed: false });
+			expect(check('2028-01-01')).toMatchObject({ due: false, lapsed: true });
+		});
+
+		it('does not lapse when something in it was due as its year ended', () => {
+			const late = { ...feeding, from: '05-01', to: '12-31' };
+			const r = layOut({ ...season, rules: [late], today: '2028-01-05' });
+			expect(of(r, 'r4')).toMatchObject({ due: false, lapsed: false });
+		});
 	});
 
 	it('asks whether two items go together only within one step', () => {

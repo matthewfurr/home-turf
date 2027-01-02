@@ -73,6 +73,7 @@ export type Entry = {
 	tags: string[];
 	contributions: { measure: string; amount: number }[];
 	planned?: boolean; // still to do, in another run
+	expectedOn?: PlainDate; // of a planned one, which is past when it is overdue and `on` is today
 };
 export type Choice = { itemId: string; ruleKey: string; subject: string };
 
@@ -151,7 +152,7 @@ export type OccurrenceOut = {
 	remove: boolean;
 	/** Whether it is open with a line still to do that is not left out. */
 	due: boolean;
-	/** Whether its year ended with nothing in it due, so that it is to be closed. */
+	/** Whether its year ended with nothing in it due. It is then as it was that day, and is to be closed. */
 	lapsed: boolean;
 	lines: LineOut[];
 };

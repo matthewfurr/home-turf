@@ -123,7 +123,7 @@ async function gather(
 			contributions: facts.contributions
 				.filter((c) => c.subject === line.subject)
 				.map(({ measure, amount }) => ({ measure, amount })),
-			...(planned && { planned })
+			...(planned && { planned, expectedOn })
 		});
 	}
 	return [...outside, ...entries];

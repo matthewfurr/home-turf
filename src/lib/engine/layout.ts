@@ -32,13 +32,73 @@ type Placed = { step: StepIn; out: Dated; stored?: OccurrenceIn; nothingDue: boo
 type Standing = { line: LineOut; state: 'todo' | 'done'; ownFacts?: ItemFacts };
 
 /**
+ * Lays a run out as of today. Once its year is over, a step that had nothing due as the year ended
+ * has lapsed, whatever the new year has room for, and the rest is laid out as if it were closed.
+ * `atYearEnd` is the run as it was then, for a caller that has more to say of that day. Otherwise it
+ * is worked out here.
+ */
+export function layOut(input: LayoutInput, atYearEnd?: LayoutResult): LayoutResult {
+	const then = asOfYearEnd(input);
+	if (!then) return layOutAsOf(input);
+	const lapsed = (atYearEnd ?? layOutAsOf(then)).occurrences
+		.filter((o) => !o.due && isOpen(o, input) && mayLapse(o))
+		.map((o) => ({ ...o, lapsed: true }));
+	const others = input.occurrences.filter((o) => !lapsed.some((l) => isSameOccurrence(l, o)));
+	const closed = lapsed.map((o) => asClosed(o, input));
+	const now = layOutAsOf({ ...input, occurrences: [...others, ...closed] });
+	return {
+		...now,
+		occurrences: now.occurrences.map((o) => lapsed.find((l) => isSameOccurrence(l, o)) ?? o)
+	};
+}
+
+/** What a run was laid out from on the last day of its year, or null while that has not passed. */
+export function asOfYearEnd(input: LayoutInput): LayoutInput | null {
+	const today = `${input.season}-12-31`;
+	if (input.today <= today) return null;
+	// What other runs had still to do was not overdue beyond that day yet.
+	const entries = input.entries.map((e) =>
+		e.planned && e.expectedOn ? { ...e, on: later(e.expectedOn, today) } : e
+	);
+	return { ...input, today, entries };
+}
+
+/**
+ * Whether a step lapses when its year ends with nothing in it due. One put where it is by hand waits
+ * for whoever put it there, and a whenever step for its condition.
+ */
+function mayLapse({ basis }: Dated): boolean {
+	return !basis.byHand && basis.trigger !== 'whenever';
+}
+
+/** An open occurrence as it is once it is closed, with what was still to do in it skipped. */
+function asClosed(out: OccurrenceOut, { occurrences }: LayoutInput): OccurrenceIn {
+	const { stepId, number, expectedOn, dueStart, dueEnd } = out;
+	const stored = occurrences.find((o) => isSameOccurrence(o, out));
+	const lines = stored?.lines ?? [];
+	const closedOn = lastDoneOn(lines);
+	return {
+		stepId,
+		number,
+		state: closedOn === null ? 'skipped' : 'done',
+		closedOn,
+		expectedOn,
+		dueStart,
+		dueEnd,
+		baselineExpectedOn: stored?.baselineExpectedOn ?? expectedOn,
+		pinned: false,
+		lines: lines.map((l) => (l.state === 'todo' ? { ...l, state: 'skipped' } : l))
+	};
+}
+
+/**
  * What is left out depends on the days, and the days on which steps have nothing due, since those do
  * not hold up the steps after them. So the steps are laid out as if each had something due, and then
  * again each time the first one that turns out to have nothing is found. A step's days rest only on
  * the steps before it, so the ones after are judged on the days they then have. One that is found is
  * never taken back, so there is at most one round more than there are steps.
  */
-export function layOut(input: LayoutInput): LayoutResult {
+function layOutAsOf(input: LayoutInput): LayoutResult {
 	const nothingDue = new Set<string>();
 	for (;;) {
 		const result = layOutWith(nothingDue, input);
@@ -130,7 +190,7 @@ function checkLines(
 			return {
 				...o,
 				due,
-				lapsed: !due && isOpen(o, input) && mayLapse(o, input),
+				lapsed: false,
 				lines: o.lines.map((l) => checked.get(l) ?? l)
 			};
 		}),
@@ -139,18 +199,14 @@ function checkLines(
 }
 
 /** Whether an occurrence is still open, and not about to be taken away. */
-function isOpen({ stepId, number, remove }: Dated, { occurrences }: LayoutInput): boolean {
-	const stored = occurrences.find((o) => o.stepId === stepId && o.number === number);
-	return !remove && (!stored || stored.state === 'open');
+function isOpen(out: Dated, { occurrences }: LayoutInput): boolean {
+	const stored = occurrences.find((o) => isSameOccurrence(o, out));
+	return !out.remove && (!stored || stored.state === 'open');
 }
 
-/**
- * Whether a step closes once nothing in it is due. One does when its year is over, or it would come
- * back the next year. One put where it is by hand waits for whoever put it there, and a whenever
- * step for its condition.
- */
-function mayLapse({ basis }: Dated, { season, today }: LayoutInput): boolean {
-	return season < Number(today.slice(0, 4)) && !basis.byHand && basis.trigger !== 'whenever';
+type OccurrenceKey = Pick<OccurrenceIn, 'stepId' | 'number'>;
+function isSameOccurrence(a: OccurrenceKey, b: OccurrenceKey): boolean {
+	return a.stepId === b.stepId && a.number === b.number;
 }
 
 /**
