@@ -319,7 +319,7 @@ function checkOrder(order: (Counting & { items: Item[] })[], changedId: string):
 					? 'trigger.itemId'
 					: null;
 			if (field) {
-				const message = 'Choose an earlier round.';
+				const message = 'Choose an earlier step.';
 				throw new AppError('invalid', message, { [field]: message });
 			}
 		} else if (!from && trigger.stepId === changedId) {

@@ -45,7 +45,7 @@
 			<li>Soil {soil.temperature}, {formatDate(soil.date, date)}</li>
 			{#if soil.source === 'open-meteo'}
 				<li>
-					<!-- Open-Meteo's licence asks for this link wherever its data is shown. On a phone the area
+					<!-- Open-Meteo's license asks for this link wherever its data is shown. On a phone the area
 					     to tap reaches up over the lines above, which do nothing when tapped. -->
 					<a
 						href="https://open-meteo.com/"

@@ -288,7 +288,7 @@ describe('steps', () => {
 		const b = await step(p.id, 'B');
 		const ofB = await item(b.id, 'b');
 		const other = await step((await lawn('Other')).id, 'Elsewhere');
-		const refused = { code: 'invalid', message: 'Choose an earlier round.' };
+		const refused = { code: 'invalid', message: 'Choose an earlier step.' };
 
 		for (const stepId of [b.id, other.id, 'nope']) {
 			await expect(
@@ -334,7 +334,7 @@ describe('steps', () => {
 		const b = await step(p.id, 'B', after(a.id));
 		await expect(updateStep(t.ctx(), b.id, { position: 1 }, registry)).rejects.toMatchObject({
 			code: 'invalid',
-			message: 'Choose an earlier round.'
+			message: 'Choose an earlier step.'
 		});
 		// With a trigger that no longer counts from it, the same move is fine.
 		await updateStep(t.ctx(), b.id, { position: 1, trigger: date('02-01') }, registry);
