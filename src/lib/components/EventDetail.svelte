@@ -7,6 +7,7 @@
 	import type { YardEvent } from '#lib/server/services/events.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
 	import { isFixed, isMilestone } from '#lib/tasks/anchor.ts';
+	import { expectedText } from '#lib/tasks/expected-text.ts';
 	import EventCard from './EventCard.svelte';
 	import EventForm from './EventForm.svelte';
 
@@ -31,6 +32,8 @@
 
 	let { event, today, areas, action, href, open, followers, problem, refused }: Props = $props();
 
+	const expected = $derived(event.expectedBy && expectedText(event.expectedBy));
+
 	/** Starts the keyboard on the way out, not on the red button. */
 	function takeFocus(form: HTMLFormElement) {
 		form.querySelector('a')?.focus({ preventScroll: true });
@@ -41,9 +44,21 @@
 	<EventCard {event} {today} {areas} {action} {problem} full />
 	{#if isMilestone(event)}
 		<!-- One confirmed by hand is the household's own word, so nothing is said of the readings. -->
-		{#if !event.actualStart}
+		{#if !event.actualStart && expected}
 			<p class="mt-4 text-sm text-pretty text-ink-soft">
-				Expected from the readings and the forecast.
+				{expected.before}
+				{#if expected.after}
+					<!-- Open-Meteo's license asks for this link wherever its data is used. -->
+					<a
+						href="https://open-meteo.com/"
+						target="_blank"
+						rel="noopener noreferrer"
+						class="relative rounded-sm underline underline-offset-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:-translate-y-1/2"
+					>
+						Open-Meteo.com
+					</a>
+					{expected.after}
+				{/if}
 			</p>
 		{:else if event.actualBy === 'engine'}
 			<p class="mt-4 text-sm text-pretty text-ink-soft">

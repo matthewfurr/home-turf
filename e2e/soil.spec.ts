@@ -116,7 +116,9 @@ test('the owner sets an Agromonitoring key, which is never shown again', async (
 	// The sample taken on saving: 15°C from the stub, and its source named.
 	const banner = page.getByRole('banner');
 	await expect(banner.getByRole('listitem').filter({ hasText: 'Soil' })).toHaveText(/^Soil 59°F, /);
-	await expect(banner.getByText('Agromonitoring', { exact: true })).toBeVisible();
+	await expect(banner.getByText('From Agromonitoring', { exact: true })).toBeVisible();
+	// The forecast, past years and rain still come from Open-Meteo, so its credit stays.
+	await expectCredit(banner.getByRole('link', credit));
 	expect(await page.content()).not.toContain(key);
 	// Nor is it in the page as the server sends it, or in the data behind it.
 	await page.reload();

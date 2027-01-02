@@ -43,22 +43,22 @@
 		{#if zone}<li>Zone {zone}</li>{/if}
 		{#if soil}
 			<li>Soil {soil.temperature}, {formatDate(soil.date, date)}</li>
-			{#if soil.source === 'open-meteo'}
-				<li>
-					<!-- Open-Meteo's license asks for this link wherever its data is shown. On a phone the area
-					     to tap reaches up over the lines above, which do nothing when tapped. -->
-					<a
-						href="https://open-meteo.com/"
-						target="_blank"
-						rel="noopener noreferrer"
-						class="relative rounded-sm underline underline-offset-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:-bottom-1 max-md:after:h-11"
-					>
-						<span class="sr-only">Weather data by </span>Open-Meteo.com
-					</a>
-				</li>
-			{:else}
-				<li>Agromonitoring</li>
+			{#if soil.source === 'agromonitoring'}
+				<li>From Agromonitoring</li>
 			{/if}
+			<li>
+				<!-- Open-Meteo's license asks for this link wherever its data is used, and the forecast,
+				     past years and rain come from there whoever gave this reading. On a phone the area to
+				     tap reaches up over the lines above, which do nothing when tapped. -->
+				<a
+					href="https://open-meteo.com/"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="relative rounded-sm underline underline-offset-2 hover:text-ink focus-visible:outline-3 focus-visible:outline-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:-bottom-1 max-md:after:h-11"
+				>
+					<span class="sr-only">Weather data by </span>Open-Meteo.com
+				</a>
+			</li>
 		{/if}
 	</ul>
 	{#if user}

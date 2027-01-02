@@ -80,6 +80,8 @@ test('a milestone is confirmed from the readings', async ({ page }) => {
 
 	// Taking it back leaves it expected, until the next run reads it again.
 	await detail.getByRole('button', { name: /^Undo/ }).click();
-	await expect(detail).toContainText('Expected from the readings and the forecast.');
+	// The date it was expected on is the one it was put in with, which rests on no weather data.
+	await expect(detail).toContainText('Expected on the usual date for this yard.');
+	await expect(detail.getByRole('link', { name: 'Open-Meteo.com' })).toHaveCount(0);
 	await expect(detail.getByRole('button', { name: /^Happened/ })).toBeVisible();
 });
