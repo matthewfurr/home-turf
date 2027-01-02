@@ -14,6 +14,7 @@ import { AppError, type Ctx } from '../context';
 import { event, task } from '../db/schema';
 import { checkInput } from '../forms';
 import { checkSubject } from './areas';
+import { layOutRunsFollowing } from './runs';
 import { recomputeAnchoredTasks } from './tasks';
 import { getYard, yardToday } from './yard-read';
 
@@ -126,9 +127,10 @@ function keepWhole(next: Dates, patch: Partial<Dates>): void {
 	next.actualStart = next.actualEnd = dates[0] ?? null;
 }
 
-/** Moves what hangs off an event when its dates change. */
+/** Moves what hangs off an event when its dates change: the tasks and the steps that follow it. */
 export async function afterEventDatesChanged(ctx: Ctx, eventId: string): Promise<void> {
 	await recomputeAnchoredTasks(ctx, eventId);
+	await layOutRunsFollowing(ctx, eventId);
 }
 
 /** Adds an event of the household's own. */

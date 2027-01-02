@@ -4,13 +4,15 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '../../dates';
 import type { Actor } from '../context';
-import { agroSample, event, yard as yardTable } from '../db/schema';
+import { agroSample, event, programRun, yard as yardTable } from '../db/schema';
 import { saveAgroKey } from '../services/agromonitoring';
 import { getEvent, listEvents } from '../services/events';
 import { ensureMilestone } from '../services/milestones';
+import { createProgram } from '../services/programs';
 import { latestSoil, storeSoil } from '../services/soil';
 import { saveYard } from '../services/yard';
 import { setupTestDb } from '../testing/db';
+import { testModule } from '../testing/engine-module';
 import { agroStub, forecast, weatherDown, weatherStub } from '../testing/soil';
 import { runDaily, startJobs } from './index';
 
@@ -135,6 +137,18 @@ describe('runDaily', () => {
 		} finally {
 			await saveAgroKey(t.ctx(), null);
 		}
+	});
+
+	it("makes this year's and next year's runs of a program", async () => {
+		const { registry } = testModule();
+		const made = await createProgram(t.ctx(), { module: 'test', name: 'Lawn' }, registry);
+		await t.db.delete(programRun); // Creating it made them; this is about the job's own.
+		await runDaily(t.ctx(system), weatherStub());
+		const runs = await t.db.select().from(programRun).orderBy(programRun.season);
+		expect(runs.map((run) => [run.programId, run.season])).toEqual([
+			[made.id, 2027],
+			[made.id, 2028]
+		]);
 	});
 
 	it('fails on anything but the soil service being away, so the job is tried again', async () => {

@@ -4,6 +4,8 @@ import type { Db } from '../db/index';
 import { sampleAgroSoil } from '../services/agromonitoring';
 import { ensureYardEvents } from '../services/events';
 import { refreshMilestones } from '../services/milestones';
+import { ensureSeason } from '../services/programs';
+import { layOutAll } from '../services/runs';
 import { backfillSoilHistory, refreshWeather } from '../services/soil';
 import { yardToday } from '../services/yard';
 import { onYardMoved } from '../services/yard-moved';
@@ -15,9 +17,9 @@ const soilSample = 'soil-sample';
 /**
  * The day's housekeeping: this year's and next year's frost events, then the soil temperature and
  * rainfall, then the soil temperature of past years and of earlier this year if not in yet, then an
- * Agromonitoring
- * sample if there is a key, and last the milestones, from all of that. A service that is away, or
- * will not take the key, is logged and left for the next time. Without a yard there is nothing to do.
+ * Agromonitoring sample if there is a key, then the milestones, from all of that, and last the runs
+ * of both years, laid out on what is now known. A service that is away, or will not take the key, is
+ * logged and left for the next time. Without a yard there is nothing to fetch.
  */
 export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> {
 	const year = Number((await yardToday(ctx)).slice(0, 4));
@@ -33,6 +35,9 @@ export async function runDaily(ctx: Ctx, fetchFn?: typeof fetch): Promise<void> 
 	);
 	await unlessAway('The Agromonitoring sample was not taken:', () => sampleAgroSoil(ctx, fetchFn));
 	await refreshMilestones(ctx, soilForecast);
+	await ensureSeason(ctx, year);
+	await ensureSeason(ctx, year + 1);
+	await layOutAll(ctx);
 }
 
 /** Runs a fetch, and only logs it if the service it asks is away or refuses the key. */

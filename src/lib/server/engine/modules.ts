@@ -17,7 +17,13 @@ export type LineChange = {
 export type EngineModule = {
 	id: string;
 	payload: z.ZodType;
-	describe(ctx: Ctx, payload: unknown, programId: string): Promise<ItemFacts>;
+	/** `details` is what was recorded when a line was done, for facts that rest on it. */
+	describe(
+		ctx: Ctx,
+		payload: unknown,
+		programId: string,
+		details?: Record<string, unknown>
+	): Promise<ItemFacts>;
 	rules(ctx: Ctx, run: { programId: string; season: number }): Promise<Rule[]>;
 	findings?(
 		ctx: Ctx,
@@ -35,3 +41,8 @@ export type ModuleRegistry = Record<string, EngineModule>;
 
 /** None yet: the Lawn project adds the first. */
 export const modules: ModuleRegistry = {};
+
+export function findModule(registry: ModuleRegistry, id: string): EngineModule | undefined {
+	// Only its own keys: 'constructor' is not a module.
+	return Object.hasOwn(registry, id) ? registry[id] : undefined;
+}

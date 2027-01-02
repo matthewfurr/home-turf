@@ -4,6 +4,7 @@ import { EVENT_DAYS, TASK_DAYS } from '../../tasks/week-span';
 import type { Ctx } from '../context';
 import { logEntry, task } from '../db/schema';
 import { listEvents, type YardEvent } from './events';
+import { attachOccurrences } from './occurrence-read';
 import { listTasks, toTask, type Task } from './tasks';
 import { yardToday } from './yard';
 
@@ -62,5 +63,8 @@ async function listClosed(
 		)
 		.groupBy(task.id)
 		.orderBy(desc(max(logEntry.occurredOn)), desc(max(logEntry.sequence)));
-	return rows.map((row) => toTask(row.task));
+	return attachOccurrences(
+		ctx,
+		rows.map((row) => toTask(row.task))
+	);
 }

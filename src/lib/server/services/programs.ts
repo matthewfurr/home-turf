@@ -1,6 +1,7 @@
 /** What a module keeps to be done over a season: programs, their steps, and the items in those. */
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { seriesOf } from '../../engine/triggers';
 import type { Trigger } from '../../engine/types';
 import {
 	itemInput,
@@ -13,9 +14,14 @@ import {
 import { isStorableText } from '../../schemas/text';
 import { AppError, type Ctx } from '../context';
 import { program, programItem, programStep } from '../db/schema';
-import { modules, type EngineModule, type ModuleRegistry } from '../engine/modules';
+import { measures, type MeasureRegistry } from '../engine/measures';
+import { findModule, modules, type EngineModule, type ModuleRegistry } from '../engine/modules';
 import { checkInput } from '../forms';
 import { checkSubject } from './areas';
+import { ensureMilestone } from './milestones';
+import { titleOf } from './run-inputs';
+import { ensureRuns, layOutProgram } from './runs';
+import { yardToday } from './yard-read';
 
 export type Item = { id: string; stepId: string; position: number; payload: unknown };
 export type Step = {
@@ -49,14 +55,9 @@ function itemNotFound(): AppError {
 }
 
 function moduleFor(registry: ModuleRegistry, id: string): EngineModule {
-	// Only its own keys: 'constructor' is not a module.
-	if (!Object.hasOwn(registry, id)) throw new AppError('not_found', 'There is no such module.');
-	return registry[id];
-}
-
-/** A step left untitled is stored with no title, and named after wherever it now is. */
-function titleOf(step: { title: string; position: number }): string {
-	return step.title || `Step ${step.position}`;
+	const found = findModule(registry, id);
+	if (!found) throw new AppError('not_found', 'There is no such module.');
+	return found;
 }
 
 /** A step as callers see it. */
@@ -131,11 +132,55 @@ export async function listPrograms(ctx: Ctx, f: { module?: string } = {}): Promi
 	return (await withSteps(ctx, rows)).map(withTitles);
 }
 
-/** Brings a program's runs in line with what it now says. Nothing lays runs out yet. */
-export function afterProgramChanged(ctx: Ctx, programId: string): Promise<void> {
-	void ctx;
-	void programId;
-	return Promise.resolve();
+/**
+ * Makes what a year's runs need: the milestones their steps wait for, then the runs themselves. A
+ * milestone that cannot be made is logged and left, and its step has no day until it can.
+ */
+export async function ensureSeason(
+	ctx: Ctx,
+	year: number,
+	registry: MeasureRegistry = measures
+): Promise<void> {
+	const steps = await ctx.db
+		.select({ trigger: programStep.trigger })
+		.from(programStep)
+		.innerJoin(program, eq(program.id, programStep.programId))
+		.where(and(isNull(program.archivedAt), isNull(programStep.removedAt)))
+		.orderBy(
+			asc(program.createdAt),
+			asc(program.id),
+			asc(programStep.position),
+			asc(programStep.id)
+		);
+	for (const { trigger } of steps) {
+		if (trigger.kind !== 'milestone') continue;
+		const { measure, direction, value, fallback } = trigger;
+		try {
+			await ensureMilestone(ctx, { measure, direction, value }, year, fallback, registry);
+		} catch (error) {
+			if (!(error instanceof AppError)) throw error;
+			console.error(`The ${year} milestone ${seriesOf(trigger)} was not made:`, error.message);
+		}
+	}
+	await ensureRuns(ctx, year);
+}
+
+/** Brings a program's runs in line with what it now says. An archived one's stay as they are. */
+export async function afterProgramChanged(
+	ctx: Ctx,
+	programId: string,
+	registry: ModuleRegistry = modules,
+	measureRegistry: MeasureRegistry = measures
+): Promise<void> {
+	const [row] = await ctx.db
+		.select({ archivedAt: program.archivedAt })
+		.from(program)
+		.where(eq(program.id, programId));
+	if (!row || row.archivedAt) return;
+	const year = Number((await yardToday(ctx)).slice(0, 4));
+	await ensureSeason(ctx, year, measureRegistry);
+	await ensureSeason(ctx, year + 1, measureRegistry);
+	await layOutProgram(ctx, programId, { rebase: true }, registry, measureRegistry);
 }
 
 export async function createProgram(
@@ -154,7 +199,7 @@ export async function createProgram(
 		await tx
 			.insert(program)
 			.values({ id, module, name, subjectType, subjectId, createdAt: ctx.now });
-		await afterProgramChanged(inTx, id);
+		await afterProgramChanged(inTx, id, registry);
 		return getProgram(inTx, id);
 	});
 }
@@ -166,17 +211,19 @@ export async function createProgram(
 function changing<T>(
 	ctx: Ctx,
 	programId: string,
+	registry: ModuleRegistry,
 	change: (inTx: Ctx, current: Program) => Promise<T>
 ): Promise<T> {
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
+		// Not the strongest lock, which would also hold up another change giving this program a run.
 		await tx
 			.select({ id: program.id })
 			.from(program)
 			.where(eq(program.id, programId))
-			.for('update');
+			.for('no key update');
 		const result = await change(inTx, await storedProgram(inTx, programId));
-		await afterProgramChanged(inTx, programId);
+		await afterProgramChanged(inTx, programId, registry);
 		return result;
 	});
 }
@@ -185,6 +232,7 @@ function changing<T>(
 async function changingStep<T>(
 	ctx: Ctx,
 	stepId: string,
+	registry: ModuleRegistry,
 	change: (inTx: Ctx, current: Program, step: Step) => Promise<T>
 ): Promise<T> {
 	if (!isStorableText(stepId)) throw stepNotFound();
@@ -194,7 +242,7 @@ async function changingStep<T>(
 		.where(eq(programStep.id, stepId));
 	if (!row) throw stepNotFound();
 
-	return changing(ctx, row.programId, (inTx, current) => {
+	return changing(ctx, row.programId, registry, (inTx, current) => {
 		// Looked for again now that the program is held: it may just have been removed.
 		const step = current.steps.find((s) => s.id === stepId);
 		if (!step) throw stepNotFound();
@@ -206,6 +254,7 @@ async function changingStep<T>(
 async function changingItem<T>(
 	ctx: Ctx,
 	itemId: string,
+	registry: ModuleRegistry,
 	change: (inTx: Ctx, current: Program, step: Step, item: Item) => Promise<T>
 ): Promise<T> {
 	if (!isStorableText(itemId)) throw itemNotFound();
@@ -216,7 +265,7 @@ async function changingItem<T>(
 		.where(eq(programItem.id, itemId));
 	if (!row) throw itemNotFound();
 
-	return changing(ctx, row.programId, (inTx, current) => {
+	return changing(ctx, row.programId, registry, (inTx, current) => {
 		for (const step of current.steps) {
 			const item = step.items.find((i) => i.id === itemId);
 			if (item) return change(inTx, current, step, item);
@@ -287,7 +336,7 @@ export async function addStep(
 	const { title = '', trigger, notes = '', position } = checkInput(stepInput, input);
 	if (!isStorableText(programId)) throw programNotFound();
 
-	return changing(ctx, programId, async (inTx, current) => {
+	return changing(ctx, programId, registry, async (inTx, current) => {
 		moduleFor(registry, current.module);
 		const id = randomUUID();
 		const added = { id, programId, trigger, notes, title, position: 0, items: [] };
@@ -310,7 +359,7 @@ export async function updateStep(
 ): Promise<Step> {
 	const { position, title, trigger, notes } = checkInput(stepPatch, patch);
 
-	return changingStep(ctx, stepId, async (inTx, current, step) => {
+	return changingStep(ctx, stepId, registry, async (inTx, current, step) => {
 		moduleFor(registry, current.module);
 		const changed = {
 			...step,
@@ -337,8 +386,12 @@ export async function updateStep(
 	});
 }
 
-export async function deleteStep(ctx: Ctx, stepId: string): Promise<void> {
-	await changingStep(ctx, stepId, async (inTx, current) => {
+export async function deleteStep(
+	ctx: Ctx,
+	stepId: string,
+	registry: ModuleRegistry = modules
+): Promise<void> {
+	await changingStep(ctx, stepId, registry, async (inTx, current) => {
 		const counting = current.steps.find(
 			(s) => s.trigger.kind === 'after' && s.trigger.stepId === stepId
 		);
@@ -360,7 +413,7 @@ export async function addItem(
 ): Promise<Item> {
 	const { payload, position } = checkInput(itemInput, input);
 
-	return changingStep(ctx, stepId, async (inTx, current, step) => {
+	return changingStep(ctx, stepId, registry, async (inTx, current, step) => {
 		const added = {
 			id: randomUUID(),
 			stepId,
@@ -383,7 +436,7 @@ export async function updateItem(
 ): Promise<Item> {
 	const { payload, position } = checkInput(itemPatch, patch);
 
-	return changingItem(ctx, itemId, async (inTx, current, step, item) => {
+	return changingItem(ctx, itemId, registry, async (inTx, current, step, item) => {
 		const module = moduleFor(registry, current.module);
 		const changed = {
 			...item,
@@ -400,8 +453,12 @@ export async function updateItem(
 	});
 }
 
-export async function deleteItem(ctx: Ctx, itemId: string): Promise<void> {
-	await changingItem(ctx, itemId, async (inTx, current, step) => {
+export async function deleteItem(
+	ctx: Ctx,
+	itemId: string,
+	registry: ModuleRegistry = modules
+): Promise<void> {
+	await changingItem(ctx, itemId, registry, async (inTx, current, step) => {
 		const counting = current.steps.find(
 			(s) => s.trigger.kind === 'after' && s.trigger.itemId === itemId
 		);

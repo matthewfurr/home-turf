@@ -1,7 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Trigger } from '../../engine/types';
-import { area, program, programItem, programStep } from '../db/schema';
+import {
+	area,
+	occurrence,
+	program,
+	programItem,
+	programRun,
+	programStep,
+	task
+} from '../db/schema';
 import { setupTestDb } from '../testing/db';
 import { testModule } from '../testing/engine-module';
 import { archiveArea, createArea } from './areas';
@@ -24,6 +32,9 @@ beforeAll(async () => {
 	t = await setupTestDb();
 });
 beforeEach(async () => {
+	await t.db.delete(occurrence);
+	await t.db.delete(task);
+	await t.db.delete(programRun);
 	await t.db.delete(programItem);
 	await t.db.delete(programStep);
 	await t.db.delete(program);
