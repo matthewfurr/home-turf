@@ -16,6 +16,8 @@
 	let { date, zone, soil, user }: Props = $props();
 
 	let signOutForm = $state<HTMLFormElement>();
+	// Naming who gave the reading makes the bar too long for one line on a tablet.
+	const keyed = $derived(soil?.source === 'agromonitoring');
 
 	const dateFormat = new Intl.DateTimeFormat('en-US', {
 		weekday: 'short',
@@ -36,17 +38,23 @@
 		Home Turf
 	</a>
 	<!-- A short line each on a phone, where they would not fit beside the name. -->
+	<!-- With a source to name, a tablet gets two lines: the list takes the room left over, an empty
+	     full-width line ends the first, and what comes after it starts without a dot. -->
 	<ul
-		class="flex min-w-0 flex-wrap justify-end gap-x-2 text-sm font-semibold text-ink-soft tabular-nums max-md:flex-col max-md:items-end max-md:text-xs/3.5 min-[374px]:shrink-0 min-[374px]:whitespace-nowrap md:[&>li+li]:before:mr-2 md:[&>li+li]:before:content-['·']"
+		class={[
+			"flex min-w-0 flex-wrap justify-end gap-x-2 text-sm font-semibold text-ink-soft tabular-nums max-md:flex-col max-md:items-end max-md:text-xs/3.5 min-[374px]:shrink-0 min-[374px]:whitespace-nowrap md:[&>li+li]:before:mr-2 md:[&>li+li]:before:content-['·']",
+			keyed &&
+				"md:max-lg:grow md:max-lg:basis-0 md:max-lg:after:order-1 md:max-lg:after:basis-full md:max-lg:after:content-['']"
+		]}
 	>
 		<li><time datetime={date}>{dateFormat.format(new Date(date))}</time></li>
 		{#if zone}<li>Zone {zone}</li>{/if}
 		{#if soil}
 			<li>Soil {soil.temperature}, {formatDate(soil.date, date)}</li>
-			{#if soil.source === 'agromonitoring'}
-				<li>From Agromonitoring</li>
+			{#if keyed}
+				<li class="md:max-lg:order-2 md:max-lg:before:content-none!">From Agromonitoring</li>
 			{/if}
-			<li>
+			<li class={[keyed && 'md:max-lg:order-2']}>
 				<!-- Open-Meteo's license asks for this link wherever its data is used, and the forecast,
 				     past years and rain come from there whoever gave this reading. On a phone the area to
 				     tap reaches up over the lines above, which do nothing when tapped. -->

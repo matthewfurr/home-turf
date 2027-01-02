@@ -119,6 +119,15 @@ test('the owner sets an Agromonitoring key, which is never shown again', async (
 	await expect(banner.getByText('From Agromonitoring', { exact: true })).toBeVisible();
 	// The forecast, past years and rain still come from Open-Meteo, so its credit stays.
 	await expectCredit(banner.getByRole('link', credit));
+	// The longer bar of an install with a key still leaves the user menu on a tablet's screen.
+	await page.setViewportSize({ width: 768, height: 1024 });
+	const [scrolled, shown] = await page.evaluate(() => [
+		document.documentElement.scrollWidth,
+		document.documentElement.clientWidth
+	]);
+	expect(scrolled).toBeLessThanOrEqual(shown);
+	await expect(banner.getByRole('button')).toBeInViewport({ ratio: 1 });
+	await page.setViewportSize({ width: 1280, height: 720 });
 	expect(await page.content()).not.toContain(key);
 	// Nor is it in the page as the server sends it, or in the data behind it.
 	await page.reload();
