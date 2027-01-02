@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPolygon, fetchAgroSoil } from './agromonitoring';
 
@@ -42,17 +43,26 @@ describe('fetchAgroSoil', () => {
 		});
 	});
 
-	it('keeps the key out of what it logs', async () => {
-		await expect(
-			fetchAgroSoil(
-				'secret-key',
-				'p',
-				answering(() => new Response('no', { status: 500 }))
-			)
-		).rejects.toThrow();
-		expect(JSON.stringify(vi.mocked(console.error).mock.calls.map(String))).not.toContain(
-			'secret-key'
-		);
+	it.each([
+		['the service answers with an error', answering(() => new Response('no', { status: 500 }))],
+		[
+			'the request itself fails',
+			vi.fn<typeof fetch>((input) => {
+				// What it was asked for, held where printing the whole error would show it.
+				const cause = Object.assign(new Error('connect ECONNREFUSED'), {
+					address: (input as URL).href
+				});
+				return Promise.reject(new TypeError('fetch failed', { cause }));
+			})
+		]
+	])('keeps the key out of what it logs when %s', async (_when, fetchFn) => {
+		vi.mocked(console.error).mockClear();
+		await expect(fetchAgroSoil('secret-key', 'p', fetchFn)).rejects.toMatchObject({
+			code: 'unavailable'
+		});
+		const { calls } = vi.mocked(console.error).mock;
+		expect(calls).toHaveLength(1);
+		expect(inspect(calls, { depth: null })).not.toContain('secret-key');
 	});
 });
 

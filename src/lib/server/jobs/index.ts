@@ -1,4 +1,5 @@
 import { PgBoss } from 'pg-boss';
+import { withoutValues } from '../auth/query-errors';
 import { AppError, type Ctx } from '../context';
 import type { Db } from '../db/index';
 import { sampleAgroSoil } from '../services/agromonitoring';
@@ -76,7 +77,7 @@ export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 			try {
 				await runDaily({ db, actor: { type: 'system' }, now: new Date() });
 			} catch (error) {
-				console.error('The daily job failed:', error);
+				console.error('The daily job failed:', withoutValues(error));
 				throw error;
 			}
 		});
@@ -86,7 +87,7 @@ export async function startJobs(db: Db): Promise<{ stop(): Promise<void> }> {
 			try {
 				await sampleAgroSoil({ db, actor: { type: 'system' }, now: new Date() });
 			} catch (error) {
-				console.error('The soil sample job failed:', error);
+				console.error('The soil sample job failed:', withoutValues(error));
 				throw error;
 			}
 		});

@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { eq, sql } from 'drizzle-orm';
+import { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '../../dates';
 import type { Actor } from '../context';
@@ -232,5 +234,33 @@ describe('startJobs', () => {
 		await saveYard(t.ctx(), { ...yard, latitude: 35 });
 		expect(await jobStates()).toHaveLength(2);
 		expect(console.error).not.toHaveBeenCalled();
+	}, 30_000);
+
+	it('logs a job that fails without the values of its query', async () => {
+		vi.mocked(console.error).mockClear();
+		// Both jobs ask for the key's row, by its id.
+		await t.db.execute(sql`alter table agromonitoring rename to agromonitoring_away`);
+		const jobs = await startJobs(t.db);
+		const sender = new PgBoss(t.url);
+		try {
+			await sender.start();
+			await sender.send('soil-sample');
+			for (const message of ['The daily job failed:', 'The soil sample job failed:']) {
+				const logged = await vi.waitFor(
+					() => {
+						const call = vi.mocked(console.error).mock.calls.find(([first]) => first === message);
+						expect(call).toBeDefined();
+						return inspect(call, { depth: null });
+					},
+					{ timeout: 10_000, interval: 100 }
+				);
+				expect(logged).toContain('Failed query: select');
+				expect(logged).not.toContain('params');
+			}
+		} finally {
+			await sender.stop();
+			await jobs.stop();
+			await t.db.execute(sql`alter table agromonitoring_away rename to agromonitoring`);
+		}
 	}, 30_000);
 });

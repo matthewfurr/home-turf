@@ -75,6 +75,11 @@ describe('the key', () => {
 		expect(await account()).toBeUndefined();
 	});
 
+	it('is refused when the database could not hold it, even with the service away', async () => {
+		await expect(addKey('a\0b')).rejects.toMatchObject({ code: 'invalid' });
+		expect(await account()).toBeUndefined();
+	});
+
 	it('keeps the polygon when saved again, and forgets it when it changes', async () => {
 		await addKey();
 		await sampleAgroSoil(t.ctx(), agroStub());

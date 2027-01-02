@@ -82,7 +82,9 @@ async function ask<T>(
 		return schema.parse(await res.json());
 	} catch (error) {
 		if (error instanceof AppError) throw error;
-		console.error('Agromonitoring request failed:', error);
+		// Not the error itself, whose cause could hold the address.
+		const { name, message } = error as Error;
+		console.error('Agromonitoring request failed:', `${name}: ${message}`);
 		throw new AppError('unavailable', 'Agromonitoring is not available right now.');
 	} finally {
 		clearTimeout(timer);
