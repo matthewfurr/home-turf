@@ -560,18 +560,19 @@ describe('putting back', () => {
 		await expectNoMoreWrites();
 	});
 
-	it('keeps the task with a left-out line that is put back when it has a note', async () => {
+	it('keeps the note of a task that goes as its left-out line is put back', async () => {
 		await updateTask(t.ctx(), taskId, { notes: 'Gate code 12' });
 		await leaveOutB();
 		await skipTask(t.ctx(), taskId);
 		await putBack(t.ctx(), { lineId: bOnA }, registry);
-		expect(await theStep()).toMatchObject({ state: 'open', taskId });
-		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+		expect(await theStep()).toMatchObject({ state: 'open', taskId: null });
+		await expectNoMoreWrites();
+		await keep(t.ctx(), p.id, { itemId: itemB, ruleKey: rule.key, subject: 'A' });
+		expect(await getTask(t.ctx(), (await theStep()).taskId!)).toMatchObject({
 			status: 'todo',
 			notes: 'Gate code 12',
-			pinned: true
+			pinned: false
 		});
-		await expectNoMoreWrites();
 	});
 
 	it('puts a task back where it was when everything in it is left out', async () => {
@@ -810,10 +811,29 @@ describe("a step's task", () => {
 			expect(await moved()).toMatchObject({ state: 'skipped', lines: [{ state: 'skipped' }] });
 		});
 
+		it('stays open until the last left-out line in it is dealt with', async () => {
+			await newItem((await moved()).stepId, 'more', ['A'], 0, ['nitrogen']);
+			await rescheduleTask(t.ctx(), own, window);
+			const [first, second] = (await moved()).lines;
+			await markSkipped(t.ctx(), { lineId: first.id }, registry);
+			expect(await moved()).toMatchObject({
+				state: 'open',
+				taskId: own,
+				lines: [{ state: 'skipped' }, { state: 'todo', leftOut: true }]
+			});
+			expect(await getTask(t.ctx(), own)).toMatchObject({ ...window, status: 'todo' });
+			await expectNoMoreWrites();
+			await markSkipped(t.ctx(), { lineId: second.id }, registry);
+			expect(await moved()).toMatchObject({ state: 'skipped' });
+			expect(await getTask(t.ctx(), own)).toMatchObject({ status: 'skipped' });
+		});
+
 		it('can be skipped once it has no items left at all', async () => {
 			await rescheduleTask(t.ctx(), own, window);
 			await deleteItem(t.ctx(), feed);
-			await expect(completeTask(t.ctx(), own)).rejects.toMatchObject(nothingToDo);
+			await expect(completeTask(t.ctx(), own)).rejects.toMatchObject(
+				conflict('This step has no items, so there is nothing to mark as done. You can skip it.')
+			);
 			expect(await skipTask(t.ctx(), own)).toMatchObject({ id: own, status: 'skipped' });
 			expect(await moved()).toMatchObject({ state: 'skipped', lines: [] });
 		});
@@ -832,6 +852,26 @@ describe("a step's task", () => {
 		});
 		await expect(completeTask(t.ctx(), taskId)).rejects.toMatchObject(nothingToDo);
 		expect(await everyRow()).toEqual(before);
+	});
+
+	it('stays open by hand as its due lines are done one by one, and closes when it is done whole', async () => {
+		const window = { dueStart: '2027-04-01', dueEnd: '2027-04-03' };
+		await leaveOutB();
+		await rescheduleTask(t.ctx(), taskId, window);
+		await markDone(t.ctx(), { occurrenceId, itemId: itemA }, { on: '2027-03-10' }, registry);
+		await correctLine(t.ctx(), aOnA, { on: '2027-03-12' }, registry);
+		expect(await theStep()).toMatchObject({ state: 'open', taskId });
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+
+		// Doing the whole task passes over what is left out, as for any other.
+		await putBack(t.ctx(), { lineId: aOnA }, registry);
+		await completeTask(t.ctx(), taskId);
+		expect(await theStep()).toMatchObject({ state: 'done', closedOn: '2027-03-15' });
+		await correctLine(t.ctx(), aOnA, { on: '2027-03-14' }, registry);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+			status: 'done',
+			completedOn: '2027-03-14'
+		});
 	});
 
 	it('stays where it was put by hand when it is done and put back', async () => {

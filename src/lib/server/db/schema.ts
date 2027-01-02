@@ -318,7 +318,9 @@ export const occurrence = pgTable(
 		closedOn: date('closed_on', { mode: 'string' }),
 		taskId: text('task_id')
 			.unique()
-			.references(() => task.id, { onDelete: 'set null' })
+			.references(() => task.id, { onDelete: 'set null' }),
+		// The note on its last task, while it has none.
+		taskNotes: text('task_notes')
 	},
 	(table) => [unique('occurrence_run_step_number').on(table.runId, table.stepId, table.number)]
 );

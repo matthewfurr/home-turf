@@ -45,11 +45,11 @@ export async function writeRun(
 		if (!mayChange(before)) continue;
 		const out = result.occurrences.find((o) => isOf(o, before));
 		if (out ? out.remove : !undated.has(before.stepId)) {
+			if (before.task) await ctx.db.delete(task).where(eq(task.id, before.task.id));
 			await ctx.db.delete(occurrence).where(eq(occurrence.id, before.id));
-			await deleteTask(ctx, before);
 		} else if (!out && !hasDue(before, result)) {
 			// One whose step has lost its day keeps the one it had: it is the best that is known.
-			await deleteTask(ctx, before);
+			await takeTaskAway(ctx, before);
 		}
 	}
 	for (const out of result.occurrences) {
@@ -71,18 +71,24 @@ export async function writeClosed(
 	closed: StoredOccurrence,
 	details?: LogEntry['details']
 ): Promise<void> {
-	const { id, state, closedOn, expectedOn, dueStart, dueEnd, task } = closed;
+	const { id, state, closedOn, expectedOn, dueStart, dueEnd, basis, task } = closed;
 	await ctx.db
 		.update(occurrence)
-		.set({ state, closedOn, expectedOn, dueStart, dueEnd })
+		.set({ state, closedOn, expectedOn, dueStart, dueEnd, basis })
 		.where(eq(occurrence.id, id));
 	if (state !== 'open' && task?.status === 'todo') {
 		await closeTaskRow(ctx, task, state, closedOn!, details);
 	}
 }
 
-async function deleteTask(ctx: Ctx, { taskId }: StoredOccurrence): Promise<void> {
-	if (taskId) await ctx.db.delete(task).where(eq(task.id, taskId));
+/** Takes an occurrence's task away. The note on it is kept for the next one it is given. */
+async function takeTaskAway(ctx: Ctx, { id, task: current }: StoredOccurrence): Promise<void> {
+	if (!current) return;
+	await ctx.db
+		.update(occurrence)
+		.set({ taskId: null, taskNotes: current.notes || null })
+		.where(eq(occurrence.id, id));
+	await ctx.db.delete(task).where(eq(task.id, current.id));
 }
 
 async function deleteLines(ctx: Ctx, lines: LineRow[]): Promise<void> {
@@ -228,7 +234,7 @@ async function writeTask(
 	const current = before?.task;
 	const pinned = out.basis.byHand;
 	if (!out.due && !pinned) {
-		if (current) await ctx.db.delete(task).where(eq(task.id, current.id));
+		if (before) await takeTaskAway(ctx, before);
 		return;
 	}
 
@@ -257,13 +263,13 @@ async function writeTask(
 		id: taskId,
 		...says,
 		...window,
-		notes: '',
+		notes: before?.taskNotes ?? '',
 		status: 'todo',
 		origin: 'rule',
 		pinned,
 		createdAt: ctx.now
 	});
-	await ctx.db.update(occurrence).set({ taskId }).where(eq(occurrence.id, id));
+	await ctx.db.update(occurrence).set({ taskId, taskNotes: null }).where(eq(occurrence.id, id));
 }
 
 /** Whether a row holds something other than what is to be stored in it. */

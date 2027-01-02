@@ -24,7 +24,13 @@ import {
 import { checkInput } from '../forms';
 import type { LogEntry } from './log';
 import { occurrenceOfTask } from './occurrence-read';
-import { close, storedOccurrences, type LineRow, type StoredOccurrence } from './run-inputs';
+import {
+	close,
+	isPlacedByHand,
+	storedOccurrences,
+	type LineRow,
+	type StoredOccurrence
+} from './run-inputs';
 import { changeLine, differs, writeClosed } from './run-writes';
 import { holdRuns, layOutRun } from './runs';
 import { changeTaskRow, dayDone, reopenTaskRow, taskNotFound } from './task-rows';
@@ -138,11 +144,12 @@ export async function closeFromTask(
 		} else if (due.length) {
 			await doLines(inTx, held, due, on);
 		} else {
-			const message =
-				'Everything left in this step is left out, so there is nothing to mark as done. Keep an item in the program, or skip the step.';
+			const message = lines.some(isToDo)
+				? 'Everything left in this step is left out, so there is nothing to mark as done. Keep an item in the program, or skip the step.'
+				: 'This step has no items, so there is nothing to mark as done. You can skip it.';
 			throw new AppError('conflict', message);
 		}
-		await settle(inTx, held, details);
+		await settle(inTx, held, { details });
 	});
 }
 
@@ -371,22 +378,27 @@ async function describe(
  * run out. What is left out does not hold it open here, as it does in any other layout: whoever did
  * the rest has seen that it was left out. Where only the layout finds that the rest is now left out,
  * it closes the occurrence itself, before it would take the task away.
+ *
+ * One put where it is by hand is there for what is left out to be decided on, so a change to its
+ * lines leaves it open until none is left to do. `ofTask` is given when the whole task was closed,
+ * which closes the step all the same. Its `details` go on the task's log entry.
  */
 async function settle(
 	ctx: Ctx,
 	{ stored, registry }: Held,
-	details?: LogEntry['details']
+	ofTask?: { details?: LogEntry['details'] }
 ): Promise<void> {
+	const waits = !ofTask && stored.state === 'open' && isPlacedByHand(stored);
 	// A skipped step keeps the day it was skipped. A done one follows its last line, if corrected.
-	if (!stored.lines.some(isDue) && stored.state !== 'skipped') {
+	if (!stored.lines.some(waits ? isToDo : isDue) && stored.state !== 'skipped') {
 		close(stored, await yardToday(ctx));
-		await writeClosed(ctx, stored, details);
+		await writeClosed(ctx, stored, ofTask?.details);
 		const { task, closedOn } = stored;
 		if (task?.status === 'done' && task.completedOn !== closedOn) {
 			await changeTaskRow(ctx, task.id, { completedOn: closedOn });
 		}
 	}
-	await layOutRun(ctx, stored.runId, { actedOn: stored.id }, registry);
+	await layOutRun(ctx, stored.runId, { actedOn: waits ? undefined : stored.id }, registry);
 }
 
 /**

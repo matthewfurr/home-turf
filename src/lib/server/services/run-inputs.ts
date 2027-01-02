@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { asc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
-import { layOut } from '../../engine/layout';
+import { asOfYearEnd, layOut } from '../../engine/layout';
 import type {
 	Finding,
 	ItemFacts,
@@ -162,7 +162,11 @@ export async function workOut(
 	const layOutNow = async () => {
 		const occurrences = stored.map((o) => toOccurrenceIn(o, o.id === keptInPlace));
 		const now = { ...input, occurrences };
-		let result = layOut(now);
+		const atYearEnd = asOfYearEnd(now);
+		return layOutAsJudged(now, atYearEnd ? await layOutAsJudged(atYearEnd) : undefined);
+	};
+	const layOutAsJudged = async (given: LayoutInput, atYearEnd?: LayoutResult) => {
+		let result = layOut(given, atYearEnd);
 		if (!module.findings) return result;
 		// The module judges lines on their days, which are not known until they are laid out. What it
 		// leaves out can move the steps after, and it is then asked again. Those after the first are
@@ -170,7 +174,8 @@ export async function workOut(
 		for (let asked = 0; asked <= laidOut.length; asked++) {
 			const lines = linesToJudge(result);
 			const found = await module.findings(ctx, runRef, lines);
-			result = layOut({ ...now, moduleFindings: [...now.moduleFindings, ...found] });
+			const moduleFindings = [...given.moduleFindings, ...found];
+			result = layOut({ ...given, moduleFindings }, atYearEnd);
 			if (isDeepStrictEqual(linesToJudge(result).map(dayOf), lines.map(dayOf))) break;
 		}
 		return result;
@@ -181,10 +186,10 @@ export async function workOut(
 	while (toWrite) {
 		const back = stored.find((o) => o.id === putBack?.id);
 		if (back && !keptInPlace && !hasDue(back, result)) {
-			// Nobody should lose a task they put back, or a note on one, or see a line they put back
-			// skipped again at once because its year is over.
+			// Nobody should lose a task they put back, or see a line they put back skipped again at once
+			// because its year is over.
 			const wouldLapse = result.occurrences.some((out) => isOf(out, back) && out.lapsed);
-			if (putBack?.wholeTask || back.task?.notes || wouldLapse) {
+			if (putBack?.wholeTask || wouldLapse) {
 				keptInPlace = back.id;
 				result = await layOutNow();
 				continue;
@@ -197,10 +202,16 @@ export async function workOut(
 		);
 		if (!finished.length) break;
 		for (const o of finished) {
-			const lines = result.occurrences.find((out) => isOf(out, o) && !out.remove)?.lines ?? [];
+			const out = result.occurrences.find((out) => isOf(out, o) && !out.remove);
+			const lines = out?.lines ?? [];
 			// What is left out stays in it, still to do, as when someone does the whole task.
 			dropped.push(...takeToDo(o, (l) => !lines.some((out) => isSameLine(out, l))));
-			if (isLapsed(o)) lapsed.add(o.id);
+			if (out?.lapsed) {
+				lapsed.add(o.id);
+				// The days it has are from when the steps before it may still have been waited for.
+				const { expectedOn, dueStart, dueEnd, basis } = out;
+				Object.assign(o, { expectedOn, dueStart, dueEnd, basis });
+			}
 			close(o, today);
 			closing.set(o.id, lines);
 		}
@@ -218,6 +229,11 @@ export function mayChange({ state, task }: StoredOccurrence): boolean {
 
 export function isOf(out: OccurrenceOut, stored: StoredOccurrence): boolean {
 	return out.stepId === stored.stepId && out.number === stored.number;
+}
+
+/** Whether someone moved it, or put it back where it was. Without a task, its basis says so. */
+export function isPlacedByHand({ task, basis }: StoredOccurrence): boolean {
+	return task ? task.pinned : basis.byHand;
 }
 
 /** Whether anything in an open occurrence will be due. One that has lost its day is as it was. */
@@ -372,8 +388,7 @@ async function subjectsOfItems(ctx: Ctx, itemIds: string[]): Promise<Map<string,
 
 function toOccurrenceIn(stored: StoredOccurrence, keptInPlace: boolean): OccurrenceIn {
 	const { stepId, number, state, closedOn, expectedOn, baselineExpectedOn } = stored;
-	// Without a task, its basis says whether it was moved.
-	const pinned = keptInPlace || (stored.task ? stored.task.pinned : stored.basis.byHand);
+	const pinned = keptInPlace || isPlacedByHand(stored);
 	// The task is what gets moved by hand, so the window it was given is on the task.
 	const { dueStart, dueEnd } = pinned && stored.task ? stored.task : stored;
 	return {
