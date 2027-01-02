@@ -42,6 +42,11 @@ export function statusText(
 	return `Done ${task.completedOn === today ? 'today' : formatDate(task.completedOn, today)}`;
 }
 
+/** How far a step has come, if it is made of more than one line. */
+export function progressText(o: { linesDone: number; linesTotal: number }): string {
+	return o.linesTotal > 1 ? `${o.linesDone} of ${o.linesTotal} done` : '';
+}
+
 /** What to say once a task is saved. */
 export function savedText(
 	task: Pick<Task, 'title' | 'dueStart' | 'dueEnd'>,

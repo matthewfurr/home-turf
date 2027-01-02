@@ -15,7 +15,7 @@
 	import type { Task } from '#lib/server/services/tasks.ts';
 	import { submitInPlace } from '#lib/submit-in-place.ts';
 	import { areaLooks } from '#lib/tasks/area-looks.ts';
-	import { isLate, statusText } from '#lib/tasks/due-text.ts';
+	import { isLate, progressText, statusText } from '#lib/tasks/due-text.ts';
 	import TaskForm from './TaskForm.svelte';
 
 	type Props = {
@@ -43,16 +43,25 @@
 	const area = $derived(areas.find((a) => a.id === task.areaId));
 	const due = $derived(statusText(task, today));
 	const overdue = $derived(isLate(task, today));
+	const progress = $derived(task.occurrence ? progressText(task.occurrence) : '');
 
 	let skipForm = $state<HTMLFormElement>();
 	// A chosen form takes the keyboard. Closing the menu must not take it back.
 	let opening = false;
 
-	const panels = [
-		{ panel: 'reschedule', label: 'Reschedule' },
-		{ panel: 'edit', label: 'Edit' },
-		{ panel: 'delete', label: 'Delete' }
-	] as const;
+	// A step's task has its title and area from its program, and cannot be deleted.
+	const panels = $derived(
+		[
+			{ panel: 'reschedule', label: 'Reschedule' },
+			{ panel: 'edit', label: task.occurrence ? 'Edit notes' : 'Edit' },
+			{ panel: 'delete', label: 'Delete' }
+		].filter(({ panel }) => !(task.occurrence && panel === 'delete')) as {
+			panel: TaskPanel;
+			label: string;
+		}[]
+	);
+	// An address can ask for a form that this task does not have.
+	const shown = $derived(panels.find(({ panel }) => panel === open)?.panel);
 
 	const mark: SubmitFunction = () => {
 		return async ({ update }) => {
@@ -101,6 +110,9 @@
 				{:else}
 					<li class="font-semibold text-ink first-letter:uppercase">{due}</li>
 				{/if}
+				{#if progress}
+					<li>{progress}</li>
+				{/if}
 				{#if task.origin === 'ai'}
 					<li class="flex items-center gap-1">
 						<SparklesIcon class="size-3.5" aria-hidden="true" />
@@ -130,7 +142,7 @@
 					</li>
 				{/if}
 			</ul>
-			{#if task.notes && open !== 'edit'}
+			{#if task.notes && shown !== 'edit'}
 				<p class="mt-1.5 max-w-prose text-sm wrap-anywhere whitespace-pre-line text-ink-soft">
 					{task.notes}
 				</p>
@@ -138,6 +150,13 @@
 		</div>
 
 		<div class="ml-auto flex items-center gap-2 pb-1">
+			{#if task.occurrence}
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<Button href={task.occurrence.href} size="sm">
+					Open <span class="sr-only">{task.title}</span>
+				</Button>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			{/if}
 			{#if task.status === 'todo'}
 				<form method="POST" action={action('complete')} {@attach enhance(mark)}>
 					<input type="hidden" name="id" value={task.id} />
@@ -215,9 +234,9 @@
 			</div>
 		</noscript>
 
-		{#if open}
+		{#if shown}
 			<div class="mt-3 border-t-2 border-line pt-3">
-				{#if open === 'edit'}
+				{#if shown === 'edit'}
 					<TaskForm
 						{today}
 						{areas}
@@ -227,7 +246,7 @@
 						values={refused?.values}
 						errors={refused?.fields}
 					/>
-				{:else if open === 'reschedule'}
+				{:else if shown === 'reschedule'}
 					{const errors = $derived(refused?.fields ?? {})}
 					{const values = $derived(refused?.values ?? task)}
 					<form

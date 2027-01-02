@@ -1,6 +1,10 @@
-/** For a form that was asked for, so it starts with the keyboard in its title. */
+/**
+ * For a form that was asked for, so it starts with the keyboard in its title, or in its notes if
+ * the title is not there to change.
+ */
 export function focusTitle(form: HTMLElement) {
-	form.querySelector<HTMLElement>('[name="title"]')?.focus({ preventScroll: true });
+	const field = form.querySelector('[name="title"]') ?? form.querySelector('[name="notes"]');
+	(field as HTMLElement | null)?.focus({ preventScroll: true });
 }
 
 /** For a message that could be out of sight where it appears. */
