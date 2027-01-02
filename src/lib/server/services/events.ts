@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
 import { addDays, monthDayInYear, type PlainDate } from '../../dates';
 import {
 	confirmation,
@@ -16,7 +16,7 @@ import { checkInput } from '../forms';
 import { checkSubject } from './areas';
 import { layOutRunsFollowing } from './runs';
 import { recomputeAnchoredTasks } from './tasks';
-import { getYard, yardToday } from './yard-read';
+import { lockYard, yardToday } from './yard-read';
 
 export type EventKind = 'last_spring_frost' | 'first_fall_frost' | 'custom' | 'milestone';
 export type YardEvent = {
@@ -129,8 +129,9 @@ function keepWhole(next: Dates, patch: Partial<Dates>): void {
 
 /** Moves what hangs off an event when its dates change: the tasks and the steps that follow it. */
 export async function afterEventDatesChanged(ctx: Ctx, eventId: string): Promise<void> {
-	await recomputeAnchoredTasks(ctx, eventId);
+	// The runs first: whoever lays one out holds runs before tasks.
 	await layOutRunsFollowing(ctx, eventId);
+	await recomputeAnchoredTasks(ctx, eventId);
 }
 
 /** Adds an event of the household's own. */
@@ -295,6 +296,20 @@ const frostEvents = [
 ] as const;
 
 /**
+ * Holds every event that comes round each year until the transaction ends. Taken before changing
+ * more than one of them: runs are laid out after each change, and someone confirming another of them
+ * meanwhile holds it while waiting for those runs.
+ */
+export async function holdYearlyEvents(ctx: Ctx): Promise<void> {
+	await ctx.db
+		.select({ id: event.id })
+		.from(event)
+		.where(isNotNull(event.year))
+		.orderBy(asc(event.id))
+		.for('update');
+}
+
+/**
  * Makes a year's two frost events, or moves their expected dates to the yard profile's. Confirmed
  * dates are left alone. Without a yard there is nothing to make them from. All of it happens or none
  * does, the moving of tasks included.
@@ -302,8 +317,10 @@ const frostEvents = [
 export async function ensureYardEvents(ctx: Ctx, year: number): Promise<void> {
 	await ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
-		const profile = await getYard(inTx);
+		// Held as saving the yard holds it, so that the two never make or move the same events at once.
+		const profile = await lockYard(inTx);
 		if (!profile) return;
+		await holdYearlyEvents(inTx);
 
 		for (const { kind, title, field } of frostEvents) {
 			const day = monthDayInYear(profile[field], year);

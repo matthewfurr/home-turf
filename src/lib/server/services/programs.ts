@@ -18,6 +18,7 @@ import { measures, type MeasureRegistry } from '../engine/measures';
 import { findModule, modules, type EngineModule, type ModuleRegistry } from '../engine/modules';
 import { checkInput } from '../forms';
 import { checkSubject } from './areas';
+import { holdYearlyEvents } from './events';
 import { ensureMilestone } from './milestones';
 import { titleOf } from './run-inputs';
 import { ensureRuns, layOutProgram } from './runs';
@@ -177,6 +178,7 @@ export async function afterProgramChanged(
 		.from(program)
 		.where(eq(program.id, programId));
 	if (!row || row.archivedAt) return;
+	await holdYearlyEvents(ctx);
 	const year = Number((await yardToday(ctx)).slice(0, 4));
 	await ensureSeason(ctx, year, measureRegistry);
 	await ensureSeason(ctx, year + 1, measureRegistry);

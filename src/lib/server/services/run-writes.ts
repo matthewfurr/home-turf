@@ -6,13 +6,16 @@ import type { LineOut, OccurrenceOut } from '../../engine/types';
 import type { Ctx } from '../context';
 import { occurrence, occurrenceLine, task } from '../db/schema';
 import {
+	isOf,
+	mayChange,
 	titleOf,
 	type LineRow,
-	type Run,
 	type StepRow,
 	type StoredOccurrence,
 	type WorkedOut
 } from './run-inputs';
+import type { Run } from './run-order';
+import { closeTaskRow } from './task-rows';
 
 /**
  * Stores what changed of a run, so that laying the same one out twice changes nothing. The caller
@@ -24,40 +27,44 @@ export async function writeRun(
 	workedOut: WorkedOut,
 	rebase: boolean
 ): Promise<void> {
-	const { steps, stored, result } = workedOut;
+	const { steps, stored, closing, dropped, result } = workedOut;
+	await deleteLines(ctx, dropped);
 
 	const undated = new Set(result.undated.map((u) => u.stepId));
 	for (const before of stored) {
+		if (closing.has(before.id)) await writeClosed(ctx, before);
+		if (!mayChange(before)) continue;
 		const out = result.occurrences.find((o) => isOf(o, before));
-		// One whose step has lost its day keeps the one it had: it is the best that is known.
-		const gone = out ? out.remove : !undated.has(before.stepId);
-		if (before.state === 'open' && gone) await clear(ctx, before);
+		if (out ? out.remove : !undated.has(before.stepId)) {
+			await ctx.db.delete(occurrence).where(eq(occurrence.id, before.id));
+			await deleteTask(ctx, before);
+		} else if (!out && !before.lines.some((l) => l.state === 'todo' && !l.leftOut)) {
+			// One whose step has lost its day keeps the one it had: it is the best that is known.
+			await deleteTask(ctx, before);
+		}
 	}
 	for (const out of result.occurrences) {
 		const step = steps.find((s) => s.id === out.stepId)!;
 		const before = stored.find((o) => isOf(out, o));
 		// What is done or skipped stays as it was, and a deleted step starts nothing new.
-		if (out.remove || (before ? before.state !== 'open' : step.removedAt)) continue;
+		if (out.remove || (before ? !mayChange(before) : step.removedAt)) continue;
 		const { id, lines } = await writeOccurrence(ctx, run, out, before, rebase, workedOut);
 		await writeTask(ctx, { id, before, out, step, lines }, workedOut);
 	}
 }
 
-function isOf(out: OccurrenceOut, stored: StoredOccurrence): boolean {
-	return out.stepId === stored.stepId && out.number === stored.number;
+/** Stores that an occurrence has closed, and closes its task unless someone has already. */
+async function writeClosed(ctx: Ctx, closed: StoredOccurrence): Promise<void> {
+	const { id, state, closedOn, expectedOn, dueStart, dueEnd, task } = closed;
+	await ctx.db
+		.update(occurrence)
+		.set({ state, closedOn, expectedOn, dueStart, dueEnd })
+		.where(eq(occurrence.id, id));
+	if (state !== 'open' && task?.status === 'todo') await closeTaskRow(ctx, task, state, closedOn!);
 }
 
-/** Takes away an occurrence and its task, but never a line that was done or skipped. */
-async function clear(ctx: Ctx, stored: StoredOccurrence): Promise<void> {
-	if (stored.lines.some((l) => l.state !== 'todo')) {
-		await deleteLines(
-			ctx,
-			stored.lines.filter((l) => l.state === 'todo')
-		);
-	} else {
-		await ctx.db.delete(occurrence).where(eq(occurrence.id, stored.id));
-	}
-	if (stored.taskId) await ctx.db.delete(task).where(eq(task.id, stored.taskId));
+async function deleteTask(ctx: Ctx, { taskId }: StoredOccurrence): Promise<void> {
+	if (taskId) await ctx.db.delete(task).where(eq(task.id, taskId));
 }
 
 async function deleteLines(ctx: Ctx, lines: LineRow[]): Promise<void> {

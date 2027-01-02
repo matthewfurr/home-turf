@@ -1,15 +1,14 @@
-/** Gathers what a run is laid out from, and works it out. Nothing here writes. */
-import { and, asc, between, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
-import { addDays, type PlainDate } from '../../dates';
+/** Gathers what a run is laid out from, and works it out. It may hold rows, but writes none. */
+import { asc, eq, inArray } from 'drizzle-orm';
+import type { PlainDate } from '../../dates';
 import { layOut } from '../../engine/layout';
 import type {
-	Entry,
 	Finding,
 	ItemFacts,
 	LayoutInput,
 	LayoutResult,
 	OccurrenceIn,
-	Trigger
+	OccurrenceOut
 } from '../../engine/types';
 import type { Ctx } from '../context';
 import {
@@ -18,26 +17,19 @@ import {
 	findingChoice,
 	occurrence,
 	occurrenceLine,
-	program,
 	programItem,
-	programRun,
 	programStep,
 	task
 } from '../db/schema';
 import type { MeasureRegistry } from '../engine/measures';
-import { findModule, type EngineModule, type ModuleRegistry } from '../engine/modules';
+import { factsOf, type EngineModule, type ModuleRegistry } from '../engine/modules';
+import { conditionsOf } from './run-conditions';
+import { entriesFor } from './run-entries';
+import type { Run } from './run-order';
 import type { TaskRow } from './task-rows';
 import { yardToday } from './yard-read';
 
 export type Registries = { modules: ModuleRegistry; measures: MeasureRegistry };
-/** A run, with what its program says of it. */
-export type Run = {
-	id: string;
-	programId: string;
-	season: number;
-	module: string;
-	archived: boolean;
-};
 export type StepRow = typeof programStep.$inferSelect;
 export type ItemRow = typeof programItem.$inferSelect;
 export type LineRow = typeof occurrenceLine.$inferSelect;
@@ -51,93 +43,43 @@ export type WorkedOut = {
 	/** Every step and item the program has had, the removed ones too, in order. */
 	steps: StepRow[];
 	items: ItemRow[];
+	/** As they are to be before the result is written: closed where that is due, and without `dropped`. */
 	stored: StoredOccurrence[];
+	/** The ids of the occurrences that are to close. */
+	closing: Set<string>;
+	/** Lines to do that are to go, whatever the layout says. */
+	dropped: LineRow[];
 	/** The areas there are, archived or not. */
 	areaIds: Set<string>;
 	result: LayoutResult;
 };
-
-type Whenever = Extract<Trigger, { kind: 'whenever' }>;
 
 /** A step left untitled is stored with no title, and named after wherever it now is. */
 export function titleOf(step: { title: string; position: number }): string {
 	return step.title || `Step ${step.position}`;
 }
 
-const runColumns = {
-	id: programRun.id,
-	programId: programRun.programId,
-	season: programRun.season,
-	module: program.module,
-	archived: sql<boolean>`${program.archivedAt} is not null`
-};
-/** Which run is placed before which, where they compete: the older program's, then the earlier year's. */
-export const placingOrder = [asc(program.createdAt), asc(program.id), asc(programRun.season)];
-
 /**
- * The runs that can still change, in the order they are placed: those of this year and later, and
- * earlier ones with a step still open. Archived programs' are left out. `also` names runs wanted
- * whatever their state.
+ * Lays a run out from everything stored that bears on it. `earlier` is the runs placed before it.
+ * `toWrite` is for a result that will be stored: it holds the run's tasks, so that nobody closes or
+ * moves one meanwhile, and closes the occurrences with nothing left to do.
  */
-export async function runsInOrder(ctx: Ctx, also: string[] = []): Promise<Run[]> {
-	const thisYear = Number((await yardToday(ctx)).slice(0, 4));
-	const open = ctx.db
-		.select({ runId: occurrence.runId })
-		.from(occurrence)
-		.where(eq(occurrence.state, 'open'));
-	return ctx.db
-		.select(runColumns)
-		.from(programRun)
-		.innerJoin(program, eq(program.id, programRun.programId))
-		.where(
-			or(
-				and(
-					isNull(program.archivedAt),
-					or(gte(programRun.season, thisYear), inArray(programRun.id, open))
-				),
-				inArray(programRun.id, also)
-			)
-		)
-		.orderBy(...placingOrder);
-}
-
-export async function findRun(ctx: Ctx, programId: string, season: number): Promise<Run | null> {
-	const [row] = await ctx.db
-		.select(runColumns)
-		.from(programRun)
-		.innerJoin(program, eq(program.id, programRun.programId))
-		.where(and(eq(programRun.programId, programId), eq(programRun.season, season)));
-	return row ?? null;
-}
-
-/** The ids of the runs placed before one, which have first call on what the rules allow. */
-export function placedBefore(run: Run, order: Run[]): string[] {
-	const at = order.findIndex((other) => other.id === run.id);
-	return order.slice(0, Math.max(at, 0)).flatMap((other) => (other.archived ? [] : [other.id]));
-}
-
-/** What the module makes of a payload, or null when it no longer fits what the module expects. */
-export async function factsOf(
-	ctx: Ctx,
-	module: EngineModule,
-	payload: unknown,
-	programId: string
-): Promise<ItemFacts | null> {
-	const parsed = await module.payload.safeParseAsync(payload);
-	return parsed.success ? module.describe(ctx, parsed.data, programId) : null;
-}
-
-/** Lays a run out from everything stored that bears on it. `earlier` is the runs placed before it. */
 export async function workOut(
 	ctx: Ctx,
 	run: Run,
 	module: EngineModule,
 	earlier: string[],
-	registries: Registries
+	registries: Registries,
+	toWrite = false
 ): Promise<WorkedOut> {
 	const today = await yardToday(ctx);
+	if (toWrite) await holdTasks(ctx, run.id);
 	const stored = await storedOccurrences(ctx, run.id);
 	const { steps, items } = await stepsAndItems(ctx, run.programId);
+	const removed = removedItems(steps, items);
+	const dropped = stored
+		.filter(mayChange)
+		.flatMap((o) => takeToDo(o, (l) => removed.has(l.itemId)));
 	const areas = await ctx.db.select({ id: area.id, archivedAt: area.archivedAt }).from(area);
 	const archived = new Set(areas.filter((a) => a.archivedAt).map((a) => a.id));
 
@@ -147,8 +89,7 @@ export async function workOut(
 	);
 	const itemsIn = stepsIn.flatMap((step) =>
 		items.filter(
-			(item) =>
-				item.stepId === step.id && ((!item.removedAt && !step.removedAt) || settled.has(item.id))
+			(item) => item.stepId === step.id && (!removed.has(item.id) || settled.has(item.id))
 		)
 	);
 
@@ -163,7 +104,10 @@ export async function workOut(
 		facts.set(id, { label: '', subjects, tags: [], contributions: [] });
 	}
 	for (const [id, found] of facts) {
-		const subjects = [...new Set(found.subjects)].filter((s) => !archived.has(s));
+		// A removed item is there for what it has done to count, and goes nowhere new.
+		const subjects = removed.has(id)
+			? []
+			: [...new Set(found.subjects)].filter((s) => !archived.has(s));
 		facts.set(id, { ...found, subjects });
 	}
 
@@ -178,12 +122,13 @@ export async function workOut(
 		...stored.flatMap((o) => o.lines.map((l) => l.subject))
 	]);
 	const runRef = { programId: run.programId, season: run.season };
+	// The occurrences are filled in each time, since some may close on the way.
 	const input: LayoutInput = {
 		season: run.season,
 		today,
 		steps: laidOut,
 		events: await eventsOf(ctx, run.season),
-		occurrences: stored.map(toOccurrenceIn),
+		occurrences: [],
 		conditions: await conditionsOf(ctx, stepsIn, run.season, today, registries.measures),
 		rules: await module.rules(ctx, runRef),
 		choices: await ctx.db
@@ -199,14 +144,101 @@ export async function workOut(
 		moduleFindings: refused.flatMap((id) => refusedFindings(id, facts.get(id)?.subjects ?? []))
 	};
 
-	let result = layOut(input);
-	if (module.findings) {
+	const layOutNow = async () => {
+		const now = { ...input, occurrences: stored.map(toOccurrenceIn) };
+		const result = layOut(now);
+		if (!module.findings) return result;
 		// The module judges lines on their days, which are not known until they are laid out.
 		const lines = result.occurrences.filter((o) => !o.remove).flatMap((o) => o.lines);
 		const found = await module.findings(ctx, runRef, lines);
-		result = layOut({ ...input, moduleFindings: [...input.moduleFindings, ...found] });
+		return layOut({ ...now, moduleFindings: [...now.moduleFindings, ...found] });
+	};
+	let result = await layOutNow();
+	const closing = new Set<string>();
+	while (toWrite) {
+		const finished = stored.filter((o) => o.state === 'open' && isFinished(o, result));
+		if (!finished.length) break;
+		for (const o of finished) {
+			dropped.push(...takeToDo(o));
+			close(o, today);
+			closing.add(o.id);
+		}
+		// Later steps count from the day one was closed, and a rest starts then.
+		result = await layOutNow();
 	}
-	return { module, steps, items, stored, areaIds: new Set(areas.map((a) => a.id)), result };
+	const areaIds = new Set(areas.map((a) => a.id));
+	return { module, steps, items, stored, closing, dropped, areaIds, result };
+}
+
+/** Whether a layout may change an occurrence. A task someone has closed stays, and its step with it. */
+export function mayChange({ state, task }: StoredOccurrence): boolean {
+	return state === 'open' && (!task || task.status === 'todo');
+}
+
+export function isOf(out: OccurrenceOut, stored: StoredOccurrence): boolean {
+	return out.stepId === stored.stepId && out.number === stored.number;
+}
+
+/** The items that have left the program, themselves or with their step. */
+function removedItems(steps: StepRow[], items: ItemRow[]): Set<string> {
+	const removedSteps = new Set(steps.filter((s) => s.removedAt).map((s) => s.id));
+	return new Set(items.filter((i) => i.removedAt || removedSteps.has(i.stepId)).map((i) => i.id));
+}
+
+/** Takes lines still to do out of an occurrence, and gives them back. */
+function takeToDo(
+	stored: StoredOccurrence,
+	which: (line: LineRow) => boolean = () => true
+): LineRow[] {
+	const taken = stored.lines.filter((l) => l.state === 'todo' && which(l));
+	stored.lines = stored.lines.filter((l) => !taken.includes(l));
+	return taken;
+}
+
+/**
+ * Whether an open occurrence has lines and will have none left to do once the result is stored. One
+ * that is left out is still to do: someone may yet say to keep it.
+ */
+function isFinished(stored: StoredOccurrence, result: LayoutResult): boolean {
+	const settled = stored.lines.filter((l) => l.state !== 'todo');
+	if (!settled.length) return false;
+	const out = result.occurrences.find((o) => isOf(o, stored));
+	const isUndated = result.undated.some((u) => u.stepId === stored.stepId);
+	if (!mayChange(stored) || (!out && isUndated)) return settled.length === stored.lines.length;
+	if (!out || out.remove) return true;
+	return out.lines.every((line) =>
+		settled.some((l) => l.itemId === line.itemId && l.subject === line.subject)
+	);
+}
+
+/** Closes an occurrence: done on the day of its last line done, or skipped today if none was. */
+function close(stored: StoredOccurrence, today: PlainDate): void {
+	const done = stored.lines.filter((l) => l.state === 'done');
+	const lastDone = done.reduce<PlainDate | null>(
+		(last, { doneOn }) => (doneOn && (!last || doneOn > last) ? doneOn : last),
+		null
+	);
+	stored.state = done.length ? 'done' : 'skipped';
+	stored.closedOn = lastDone ?? today;
+	if (stored.task?.pinned) {
+		// It closes where it was last put by hand, which may not have been laid out since.
+		const { dueStart, dueEnd } = stored.task;
+		Object.assign(stored, { expectedOn: dueStart, dueStart, dueEnd });
+	}
+}
+
+/** Holds the tasks of a run until the transaction ends. */
+async function holdTasks(ctx: Ctx, runId: string): Promise<void> {
+	const ids = ctx.db
+		.select({ id: occurrence.taskId })
+		.from(occurrence)
+		.where(eq(occurrence.runId, runId));
+	await ctx.db
+		.select({ id: task.id })
+		.from(task)
+		.where(inArray(task.id, ids))
+		.orderBy(asc(task.id))
+		.for('update');
 }
 
 /**
@@ -314,121 +346,6 @@ async function eventsOf(ctx: Ctx, season: number): Promise<LayoutInput['events']
 			{ expected: expectedStart, actual: actualStart, expectedBy }
 		])
 	);
-}
-
-/** Whether what each `whenever` step waits for holds. Only this year's run can be set off today. */
-async function conditionsOf(
-	ctx: Ctx,
-	steps: StepRow[],
-	season: number,
-	today: PlainDate,
-	registry: MeasureRegistry
-): Promise<Record<string, boolean>> {
-	if (season !== Number(today.slice(0, 4))) return {};
-	const conditions: Record<string, boolean> = {};
-	for (const { id, trigger, removedAt } of steps) {
-		// A step that has left the program is not set off again.
-		if (trigger.kind !== 'whenever' || removedAt) continue;
-		const reading = await readingOver(ctx, trigger, today, registry);
-		conditions[id] =
-			reading !== null &&
-			(trigger.below === undefined || reading < trigger.below) &&
-			(trigger.above === undefined || reading > trigger.above);
-	}
-	return conditions;
-}
-
-/**
- * The sum or mean of a reading over the days before today. Null if any of them has none, since what
- * is missing could be what decides it.
- */
-async function readingOver(
-	ctx: Ctx,
-	{ measure, lookbackDays, aggregate }: Whenever,
-	today: PlainDate,
-	registry: MeasureRegistry
-): Promise<number | null> {
-	if (!Object.hasOwn(registry, measure)) return null;
-	const from = addDays(today, -lookbackDays);
-	const days = await registry[measure].daily(ctx, from, addDays(today, -1));
-	if (days.length < lookbackDays) return null;
-	const sum = days.reduce((total, day) => total + day.value, 0);
-	return aggregate === 'sum' ? sum : sum / days.length;
-}
-
-/**
- * What else counts on the subjects, from the year before the run's to the year after: what was done
- * outside any program, what any other run has done, and what the runs placed before this one still
- * plan. One placed after is left out, or the two would each give way to the other.
- */
-async function entriesFor(
-	ctx: Ctx,
-	run: Run,
-	module: EngineModule,
-	subjects: string[],
-	earlier: string[],
-	today: PlainDate,
-	registry: ModuleRegistry
-): Promise<Entry[]> {
-	if (!subjects.length) return [];
-	const from = `${run.season - 1}-01-01`;
-	const to = `${run.season + 1}-12-31`;
-	const outside = (await module.outside?.(ctx, subjects, from, to)) ?? [];
-
-	const rows = await ctx.db
-		.select({
-			line: occurrenceLine,
-			expectedOn: occurrence.expectedOn,
-			programId: program.id,
-			module: program.module
-		})
-		.from(occurrenceLine)
-		.innerJoin(occurrence, eq(occurrence.id, occurrenceLine.occurrenceId))
-		.innerJoin(programRun, eq(programRun.id, occurrence.runId))
-		.innerJoin(program, eq(program.id, programRun.programId))
-		.where(
-			and(
-				ne(occurrence.runId, run.id),
-				inArray(occurrenceLine.subject, subjects),
-				or(
-					and(
-						eq(occurrenceLine.state, 'done'),
-						isNotNull(occurrenceLine.doneOn),
-						between(occurrenceLine.doneOn, from, to)
-					),
-					and(
-						eq(occurrenceLine.state, 'todo'),
-						eq(occurrenceLine.leftOut, false),
-						eq(occurrence.state, 'open'),
-						inArray(occurrence.runId, earlier)
-					)
-				)
-			)
-		)
-		.orderBy(asc(occurrence.expectedOn), asc(occurrenceLine.position), asc(occurrenceLine.id));
-
-	const entries: Entry[] = [];
-	for (const { line, expectedOn, programId, module: moduleId } of rows) {
-		const planned = line.state === 'todo';
-		// Like the run's own, a line whose day has passed would go down today.
-		const on = planned ? (expectedOn > today ? expectedOn : today) : line.doneOn!;
-		if (on < from || on > to) continue;
-		const owner = findModule(registry, moduleId);
-		const facts =
-			(planned ? null : line.facts) ??
-			(owner ? await factsOf(ctx, owner, line.payload, programId) : null);
-		if (!facts) continue;
-		entries.push({
-			on,
-			subject: line.subject,
-			tags: facts.tags,
-			contributions: facts.contributions
-				.filter((c) => c.subject === line.subject)
-				.map(({ measure, amount }) => ({ measure, amount })),
-			...(planned && { planned })
-		});
-	}
-	return [...outside, ...entries];
 }
 
 /** The pairs in a step that the module says are worth an answer. */

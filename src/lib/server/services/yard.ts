@@ -2,7 +2,7 @@ import { yardInput, type Yard, type YardInput } from '#lib/schemas/yard.ts';
 import type { Ctx } from '../context';
 import { agromonitoring, agroSample, rainReading, soilReading, yard } from '../db/schema';
 import { checkInput } from '../forms';
-import { ensureYardEvents } from './events';
+import { ensureYardEvents, holdYearlyEvents } from './events';
 import { resetMilestones } from './milestones';
 import { yardMoved } from './yard-moved';
 import { getYard, lockYard, samePlace, toYard, yardToday } from './yard-read';
@@ -21,6 +21,7 @@ export async function saveYard(ctx: Ctx, input: YardInput): Promise<Yard> {
 		// Locked, so that readings still being written for the old place are in before they are
 		// dropped.
 		const before = await lockYard(inTx);
+		await holdYearlyEvents(inTx);
 		const moved = !before || !samePlace(before, values);
 		if (moved) {
 			await tx.delete(soilReading);

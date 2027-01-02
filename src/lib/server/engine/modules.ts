@@ -46,3 +46,15 @@ export function findModule(registry: ModuleRegistry, id: string): EngineModule |
 	// Only its own keys: 'constructor' is not a module.
 	return Object.hasOwn(registry, id) ? registry[id] : undefined;
 }
+
+/** What the module makes of a payload, or null when it no longer fits what the module expects. */
+export async function factsOf(
+	ctx: Ctx,
+	module: EngineModule,
+	payload: unknown,
+	programId: string,
+	details?: Record<string, unknown>
+): Promise<ItemFacts | null> {
+	const parsed = await module.payload.safeParseAsync(payload);
+	return parsed.success ? module.describe(ctx, parsed.data, programId, details) : null;
+}

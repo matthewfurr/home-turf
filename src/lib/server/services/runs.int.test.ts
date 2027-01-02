@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '../../dates';
 import type { Rule, Trigger } from '../../engine/types';
@@ -6,6 +6,7 @@ import {
 	area,
 	event,
 	findingChoice,
+	logEntry,
 	occurrence,
 	occurrenceLine,
 	program,
@@ -30,11 +31,23 @@ import {
 	updateItem,
 	updateStep
 } from './programs';
+import { listLog } from './log';
 import { storeRain } from './rain';
 import { layOutAll, layOutProgram, layOutRun, readRun, type RunView } from './runs';
-import { getTask, listTasks, rescheduleTask } from './tasks';
+import { completeTask, getTask, listTasks, rescheduleTask } from './tasks';
 import { weekView } from './week';
 import { saveYard } from './yard';
+
+const home = {
+	name: 'Home',
+	placeName: 'Columbia, South Carolina',
+	latitude: 34.0,
+	longitude: -81.03,
+	timeZone: 'America/New_York',
+	hardinessZone: '8b',
+	lastSpringFrost: '03-20',
+	firstFallFrost: '11-10'
+};
 
 let t: Awaited<ReturnType<typeof setupTestDb>>;
 let areaA: string;
@@ -42,18 +55,10 @@ let areaB: string;
 
 beforeAll(async () => {
 	t = await setupTestDb();
-	await saveYard(t.ctx(), {
-		name: 'Home',
-		placeName: 'Columbia, South Carolina',
-		latitude: 34.0,
-		longitude: -81.03,
-		timeZone: 'America/New_York',
-		hardinessZone: '8b',
-		lastSpringFrost: '03-20',
-		firstFallFrost: '11-10'
-	});
+	await saveYard(t.ctx(), home);
 });
 beforeEach(async () => {
+	await t.db.delete(logEntry);
 	await t.db.delete(findingChoice);
 	await t.db.delete(occurrence);
 	await t.db.delete(task);
@@ -140,6 +145,36 @@ async function everything() {
 	};
 }
 
+/** Stores a day without rain for each of the 21 before a day. */
+const noRain = (until = '2027-03-15') =>
+	storeRain(
+		t.ctx(),
+		Array.from({ length: 21 }, (_, i) => ({ date: addDays(until, i - 21), totalMm: 0 }))
+	);
+const rained = () => storeRain(t.ctx(), [{ date: '2027-03-14', totalMm: 10 }]);
+
+const setSkipped = (lineId: string) =>
+	t.db.update(occurrenceLine).set({ state: 'skipped' }).where(eq(occurrenceLine.id, lineId));
+
+/** Waits until something in this database waits for a lock. */
+const blocked = () =>
+	vi.waitFor(async () => {
+		const rows = await t.db.execute(
+			sql`select 1 from pg_stat_activity
+				where datname = current_database() and wait_event_type = 'Lock'`
+		);
+		expect(rows.length).toBeGreaterThan(0);
+	});
+
+const frostStep = (series: string): Trigger => ({
+	kind: 'event',
+	series,
+	edge: 'start',
+	offsetDays: 0,
+	beforeDays: 0,
+	afterDays: 6
+});
+
 const linesOf = (run: RunView) => run.occurrences.flatMap((o) => o.lines);
 
 describe("a step's task", () => {
@@ -201,6 +236,8 @@ describe("a step's task", () => {
 			payload: { label: 'Feed', subjects: [areaA], tags: ['n'] }
 		});
 		expect(await listTasks(t.ctx(), {})).toEqual([]);
+		// There is still something to do, if only someone says to keep it.
+		expect((await readRun(t.ctx(), p.id, 2027)).occurrences).toMatchObject([{ state: 'open' }]);
 		expect(linesOf(await readRun(t.ctx(), p.id, 2027))).toMatchObject([
 			{ leftOut: true, findings: [{ ruleKey: 'r', effect: 'left_out', kept: false }] }
 		]);
@@ -446,10 +483,21 @@ describe('what has been done', () => {
 
 		const run = await readRun(t.ctx(), p.id, 2027);
 		expect(run.occurrences).toMatchObject([
-			{ stepId: step.id, inProgram: false, lines: [{ id: feed.id, state: 'done' }] }
+			{
+				stepId: step.id,
+				inProgram: false,
+				state: 'done',
+				closedOn: '2027-03-14',
+				lines: [{ id: feed.id, state: 'done' }]
+			}
 		]);
 		expect((await readRun(t.ctx(), p.id, 2028)).occurrences).toEqual([]);
-		expect(await listTasks(t.ctx(), {})).toEqual([]);
+		const [closed, ...others] = await listTasks(t.ctx(), {});
+		expect(others).toEqual([]);
+		expect(closed).toMatchObject({ status: 'done', completedOn: '2027-03-14' });
+		expect(await listLog(t.ctx())).toMatchObject([
+			{ taskId: closed.id, action: 'done', occurredOn: '2027-03-14' }
+		]);
 	});
 
 	it('is kept when its item leaves the program or goes elsewhere', async () => {
@@ -474,24 +522,76 @@ describe('what has been done', () => {
 		expect(linesOf(await readRun(t.ctx(), p.id, 2028))).toMatchObject([{ subject: areaB }]);
 	});
 
-	it('is kept when a watering step is no longer called for', async () => {
-		const days = Array.from({ length: 21 }, (_, i) => addDays('2027-02-22', i));
-		await storeRain(
-			t.ctx(),
-			days.map((date) => ({ date, totalMm: 0 }))
-		);
+	it('closes a watering step that is no longer called for, and the rest then starts', async () => {
+		await noRain();
 		const { p } = await oneStep({ trigger: dry, subjects: [areaA, areaB] });
 		const [first] = linesOf(await readRun(t.ctx(), p.id, 2027));
-		await t.db
-			.update(occurrenceLine)
-			.set({ state: 'skipped' })
-			.where(eq(occurrenceLine.id, first.id));
-		await storeRain(t.ctx(), [{ date: '2027-03-14', totalMm: 10 }]);
+		await setSkipped(first.id);
+		await rained();
 		await layOutAll(t.ctx());
-		expect(linesOf(await readRun(t.ctx(), p.id, 2027))).toMatchObject([
-			{ id: first.id, state: 'skipped' }
+		const closed = { state: 'skipped', closedOn: '2027-03-15', lines: [{ id: first.id }] };
+		const read = async () => (await readRun(t.ctx(), p.id, 2027)).occurrences;
+		expect(await read()).toMatchObject([closed]);
+		expect(linesOf(await readRun(t.ctx(), p.id, 2027))).toHaveLength(1);
+		expect(await listTasks(t.ctx(), {})).toMatchObject([{ status: 'skipped' }]);
+		expect((await listLog(t.ctx())).map((entry) => entry.action)).toEqual(['skipped']);
+
+		// Dry again, but seven days have to pass first.
+		await noRain('2027-03-15');
+		await layOutAll(t.ctx());
+		expect(await read()).toHaveLength(1);
+		await noRain('2027-03-22');
+		await layOutAll(t.ctx(undefined, new Date('2027-03-22T16:00:00Z')));
+		expect(await read()).toMatchObject([closed, { number: 2, state: 'open' }]);
+	});
+
+	it('closes the step once nothing is left to do, and the next counts from that day', async () => {
+		const { p, step, item } = await oneStep({ subjects: [areaA, areaB] });
+		const next = await addStep(t.ctx(), p.id, {
+			trigger: { kind: 'after', stepId: step.id, minDays: 28, maxDays: 42 }
+		});
+		await newItem(next.id, 'Lime', [areaA]);
+		const [a, b] = linesOf(await readRun(t.ctx(), p.id, 2027));
+		await setDone(a.id, '2027-03-10');
+		await setDone(b.id, '2027-03-12');
+		await layOutProgram(t.ctx(), p.id);
+
+		const run = await readRun(t.ctx(), p.id, 2027);
+		expect(run.occurrences).toMatchObject([
+			{ state: 'done', closedOn: '2027-03-12' },
+			{ state: 'open', expectedOn: '2027-04-09' }
 		]);
-		expect(await listTasks(t.ctx(), {})).toEqual([]);
+		const before = await everything();
+		await layOutProgram(t.ctx(), p.id);
+		expect(await everything()).toEqual(before);
+		expect(await listLog(t.ctx())).toHaveLength(1);
+		await deleteItem(t.ctx(), item.id);
+		expect((await readRun(t.ctx(), p.id, 2027)).occurrences[0]).toEqual(run.occurrences[0]);
+	});
+
+	it('closes the step where it was last put by hand', async () => {
+		const { p } = await oneStep();
+		const [line] = linesOf(await readRun(t.ctx(), p.id, 2027));
+		const [found] = await listTasks(t.ctx(), {});
+		await rescheduleTask(t.ctx(), found.id, { dueStart: '2027-03-12', dueEnd: '2027-03-13' });
+		await setSkipped(line.id);
+		await layOutAll(t.ctx());
+		expect((await readRun(t.ctx(), p.id, 2027)).occurrences).toMatchObject([
+			{ state: 'skipped', expectedOn: '2027-03-12', dueStart: '2027-03-12', dueEnd: '2027-03-13' }
+		]);
+	});
+
+	it('closes the step without logging it again when its task is closed already', async () => {
+		const { p } = await oneStep();
+		const [line] = linesOf(await readRun(t.ctx(), p.id, 2027));
+		const [found] = await listTasks(t.ctx(), {});
+		await completeTask(t.ctx(), found.id, { on: '2027-03-14' });
+		await setDone(line.id, '2027-03-14');
+		await layOutAll(t.ctx());
+		expect((await readRun(t.ctx(), p.id, 2027)).occurrences).toMatchObject([
+			{ state: 'done', closedOn: '2027-03-14' }
+		]);
+		expect(await listLog(t.ctx())).toHaveLength(1);
 	});
 
 	it('does not change once its step is closed', async () => {
@@ -505,6 +605,126 @@ describe('what has been done', () => {
 		await updateItem(t.ctx(), item.id, { payload: { label: 'Lime', subjects: [areaA, areaB] } });
 		expect((await readRun(t.ctx(), p.id, 2027)).occurrences).toEqual(before);
 		expect((await readRun(t.ctx(), p.id, 2028)).occurrences[0].expectedOn).toBe('2028-06-01');
+	});
+});
+
+describe('an item deleted from the program', () => {
+	it('is not planned again by a later dry spell', async () => {
+		await noRain();
+		const { p, step, item } = await oneStep({ trigger: dry });
+		const other = await newItem(step.id, 'Edges', [areaA]);
+		for (const line of linesOf(await readRun(t.ctx(), p.id, 2027))) {
+			await setDone(line.id, '2027-03-15');
+		}
+		await t.db.update(occurrence).set({ state: 'done', closedOn: '2027-03-15' });
+		await deleteItem(t.ctx(), item.id);
+
+		await noRain('2027-03-25');
+		await layOutAll(t.ctx(undefined, new Date('2027-03-25T16:00:00Z')));
+		const { occurrences } = await readRun(t.ctx(), p.id, 2027);
+		expect(occurrences).toHaveLength(2);
+		expect(occurrences[0].lines).toHaveLength(2);
+		expect(occurrences[1].lines.map((l) => l.itemId)).toEqual([other.id]);
+	});
+
+	it('keeps what was done on one area and drops the other, which still counts', async () => {
+		use(limit(3));
+		const { p, step, item } = await oneStep({ subjects: [areaA, areaB], n: 2 });
+		const lime = await newItem(step.id, 'Lime', [areaB]);
+		const onA = linesOf(await readRun(t.ctx(), p.id, 2027)).find((l) => l.subject === areaA)!;
+		await setDone(onA.id, '2027-03-14');
+		await deleteItem(t.ctx(), item.id);
+		const run = await readRun(t.ctx(), p.id, 2027);
+		const lines = linesOf(run).map((l) => [l.itemId, l.subject, l.state]);
+		expect(lines).toHaveLength(2);
+		expect(lines).toEqual(
+			expect.arrayContaining([
+				[item.id, areaA, 'done'],
+				[lime.id, areaB, 'todo']
+			])
+		);
+		expect(run.totals).toMatchObject([{ applied: 2, planned: 2 }]);
+		const dueThisYear = async () =>
+			(await listTasks(t.ctx(), { status: 'todo', to: '2027-12-31' })).length;
+		expect(await dueThisYear()).toBe(1);
+
+		await deleteItem(t.ctx(), lime.id);
+		expect(linesOf(await readRun(t.ctx(), p.id, 2027)).map((l) => l.id)).toEqual([onA.id]);
+		expect(await dueThisYear()).toBe(0);
+	});
+
+	it('leaves a step that has lost its day as well', async () => {
+		const { p, step, item } = await oneStep({ trigger: frostStep('first_fall_frost') });
+		const lime = await newItem(step.id, 'Lime', [areaA]);
+		await t.db.delete(event).where(eq(event.kind, 'first_fall_frost'));
+		await deleteItem(t.ctx(), item.id);
+		const run = await readRun(t.ctx(), p.id, 2027);
+		expect(run.undated).toHaveLength(1);
+		expect(linesOf(run).map((l) => l.itemId)).toEqual([lime.id]);
+		expect(await listTasks(t.ctx(), {})).toHaveLength(2);
+
+		await deleteItem(t.ctx(), lime.id);
+		expect(linesOf(await readRun(t.ctx(), p.id, 2027))).toEqual([]);
+		expect(await listTasks(t.ctx(), {})).toEqual([]);
+	});
+});
+
+describe('a task that is closed', () => {
+	/** Completes this year's task, and gives what must not change from then on. */
+	async function completed() {
+		const [found] = await listTasks(t.ctx(), { to: '2027-12-31' });
+		await completeTask(t.ctx(), found.id);
+		const snapshot = async () => ({
+			occurrence: await t.db.select().from(occurrence).where(eq(occurrence.taskId, found.id)),
+			lines: await t.db
+				.select()
+				.from(occurrenceLine)
+				.where(eq(occurrenceLine.occurrenceId, found.occurrence!.id)),
+			task: await t.db.select().from(task).where(eq(task.id, found.id))
+		});
+		const before = await snapshot();
+		expect(before.occurrence).toHaveLength(1);
+		return { before, snapshot };
+	}
+
+	it('stays when its watering step is no longer called for', async () => {
+		await noRain();
+		await oneStep({ trigger: dry });
+		const { before, snapshot } = await completed();
+		await rained();
+		await layOutAll(t.ctx());
+		expect(await snapshot()).toEqual(before);
+	});
+
+	it('stays when everything in its step is left out', async () => {
+		await oneStep({ n: 2 });
+		const { before, snapshot } = await completed();
+		use(limit(1));
+		await layOutAll(t.ctx());
+		expect(await snapshot()).toEqual(before);
+	});
+
+	it('keeps its dates when its event moves', async () => {
+		await oneStep({ trigger: frostStep('last_spring_frost') });
+		const { before, snapshot } = await completed();
+		const [frost] = await listEvents(t.ctx(), { from: '2027-03-01', to: '2027-04-01' });
+		await updateEvent(t.ctx(), frost.id, { actualStart: '2027-03-10', actualEnd: '2027-03-10' });
+		expect(await snapshot()).toEqual(before);
+	});
+
+	it('stays when it is being closed as its run is laid out', async () => {
+		await noRain();
+		await oneStep({ trigger: dry });
+		const [found] = await listTasks(t.ctx(), {});
+		await rained();
+		let layout: Promise<void> | undefined;
+		await t.db.transaction(async (tx) => {
+			await completeTask({ ...t.ctx(), db: tx }, found.id);
+			layout = layOutAll(t.ctx());
+			await blocked();
+		});
+		await layout;
+		expect(await getTask(t.ctx(), found.id)).toMatchObject({ status: 'done' });
 	});
 });
 
@@ -650,6 +870,51 @@ describe('runs that share a subject', () => {
 		await layOutAll(t.ctx());
 		expect((await readRun(t.ctx(), older.p.id, 2027)).occurrences).toEqual(before);
 		expect(await leftOut(newer.p.id, 2027)).toEqual([false]);
+	});
+
+	it('are laid out again when a newer one has done something', async () => {
+		use(limit(3));
+		const older = await oneStep({ n: 2 });
+		const newer = await oneStep({ n: 2, minutes: 5 });
+		const [line] = linesOf(await readRun(t.ctx(), newer.p.id, 2027));
+		await setDone(line.id, '2027-03-14');
+		await layOutProgram(t.ctx(), newer.p.id);
+		expect(linesOf(await readRun(t.ctx(), older.p.id, 2027))).toMatchObject([
+			{ leftOut: true, findings: [{ figures: { wouldReach: 4, max: 3 } }] }
+		]);
+	});
+
+	it('count what was recorded when a line was done', async () => {
+		const older = await oneStep();
+		const newer = await oneStep({ minutes: 5 });
+		const describe = vi.spyOn(modules.test, 'describe');
+		const [line] = linesOf(await readRun(t.ctx(), newer.p.id, 2027));
+		await setDone(line.id, '2027-03-14');
+		await t.db
+			.update(occurrenceLine)
+			.set({ details: { pounds: 4 } })
+			.where(eq(occurrenceLine.id, line.id));
+		describe.mockClear();
+		await layOutProgram(t.ctx(), older.p.id, { cascade: false });
+		expect(describe.mock.calls.map((call) => call[3])).toContainEqual({ pounds: 4 });
+	});
+
+	it('wait for a frost date being confirmed before any run is held', async () => {
+		await oneStep({ trigger: frostStep('last_spring_frost') });
+		let saving: Promise<unknown> | undefined;
+		await t.db.transaction(async (tx) => {
+			await tx
+				.select()
+				.from(event)
+				.where(and(eq(event.kind, 'first_fall_frost'), eq(event.year, 2027)))
+				.for('update');
+			saving = saveYard(t.ctx(), { ...home, lastSpringFrost: '03-25', firstFallFrost: '11-15' });
+			await blocked();
+			// As confirming the date goes on to do. A run held by then would never be let go.
+			await tx.select().from(programRun).for('update', { noWait: true });
+		});
+		await saving;
+		await saveYard(t.ctx(), home);
 	});
 
 	it('are laid out by one at a time', async () => {

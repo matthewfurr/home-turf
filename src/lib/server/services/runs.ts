@@ -7,19 +7,9 @@ import type { Basis, Finding, LayoutResult, Total } from '../../engine/types';
 import { AppError, type Ctx } from '../context';
 import { event, occurrence, occurrenceLine, program, programRun, programStep } from '../db/schema';
 import { measures, type MeasureRegistry } from '../engine/measures';
-import { findModule, modules, type ModuleRegistry } from '../engine/modules';
-import {
-	factsOf,
-	findRun,
-	placedBefore,
-	placingOrder,
-	runsInOrder,
-	titleOf,
-	workOut,
-	type LineRow,
-	type Registries,
-	type Run
-} from './run-inputs';
+import { factsOf, findModule, modules, type ModuleRegistry } from '../engine/modules';
+import { titleOf, workOut, type LineRow, type Registries } from './run-inputs';
+import { findRun, placedBefore, placingOrder, runsInOrder, type Run } from './run-order';
 import { writeRun } from './run-writes';
 
 export type RunView = {
@@ -61,7 +51,7 @@ export type RunView = {
 type LayOutOptions = {
 	/** Takes the days as they now come out as the best case, for when the program has changed. */
 	rebase?: boolean;
-	/** Lays out the runs placed after that share a subject as well. On unless turned off. */
+	/** Lays out every other run that shares a subject as well. On unless turned off. */
 	cascade?: boolean;
 };
 
@@ -151,9 +141,10 @@ export async function layOutRunsFollowing(
 }
 
 /**
- * Lays out the runs named and, unless told not to, those placed after them that share a subject
- * with one already laid out: what one plans can change what the next may. One pass in the order
- * they are placed does each of them once.
+ * Lays out the runs named and, unless told not to, every other run that shares a subject with them:
+ * what one has done counts for all the others, and what it plans for those placed after it. One
+ * pass, in the order they are placed, does each of them once. A run placed earlier cannot be
+ * changed by what the pass does to a later one, so none has to be gone back to.
  */
 async function layOutRuns(
 	ctx: Ctx,
@@ -167,26 +158,34 @@ async function layOutRuns(
 		await holdRuns(inTx, cascade ? undefined : runIds);
 		// Read only now, so that whatever another change did while this one waited is seen.
 		const order = await runsInOrder(inTx, runIds);
-		const touched = new Set<string>();
+		// From the start, so that runs placed before the ones named are reached too.
+		const touched = new Set(await subjectsOf(inTx, runIds));
 		for (const run of order) {
 			const named = runIds.includes(run.id);
 			if (!named && !cascade) continue;
-			const before = await subjectsOf(inTx, run.id);
+			const before = await subjectsOf(inTx, [run.id]);
 			if (!named && !before.some((subject) => touched.has(subject))) continue;
 			if (!run.archived) {
 				await layOutOne(inTx, run, placedBefore(run, order), named && rebase, registries);
 			}
-			for (const subject of [...before, ...(await subjectsOf(inTx, run.id))]) touched.add(subject);
+			for (const subject of [...before, ...(await subjectsOf(inTx, [run.id]))]) {
+				touched.add(subject);
+			}
 		}
 	});
 }
 
 /**
- * Holds runs until the transaction ends, always in the order they are placed, so that two changes
- * at once wait for each other and never each for the other. A change that goes on to other runs
- * holds every run from the start, since which ones it reaches is only known on the way.
+ * Holds every run, or only those named, until the transaction ends. They are always taken in the
+ * order they are placed, so that two changes at once wait for each other and never each for the
+ * other. A layout that goes on to other runs holds them all from the start, since which ones it
+ * reaches is only known on the way.
+ *
+ * Any caller that will end in a layout must take this, for every run, before it locks any
+ * occurrence or task row: a layout holds the runs first and their tasks after. The whole order is
+ * the yard, then events, then runs, then tasks.
  */
-async function holdRuns(ctx: Ctx, ids?: string[]): Promise<void> {
+export async function holdRuns(ctx: Ctx, ids?: string[]): Promise<void> {
 	await ctx.db
 		.select({ id: programRun.id })
 		.from(programRun)
@@ -196,12 +195,12 @@ async function holdRuns(ctx: Ctx, ids?: string[]): Promise<void> {
 		.for('update', { of: programRun });
 }
 
-async function subjectsOf(ctx: Ctx, runId: string): Promise<string[]> {
+async function subjectsOf(ctx: Ctx, runIds: string[]): Promise<string[]> {
 	const rows = await ctx.db
 		.selectDistinct({ subject: occurrenceLine.subject })
 		.from(occurrenceLine)
 		.innerJoin(occurrence, eq(occurrence.id, occurrenceLine.occurrenceId))
-		.where(eq(occurrence.runId, runId));
+		.where(inArray(occurrence.runId, runIds));
 	return rows.map((row) => row.subject);
 }
 
@@ -215,7 +214,8 @@ async function layOutOne(
 	const module = findModule(registries.modules, run.module);
 	// A module that is gone may have left programs behind. What they planned stays as it was.
 	if (!module) return;
-	await writeRun(ctx, run, await workOut(ctx, run, module, earlier, registries), rebase);
+	const workedOut = await workOut(ctx, run, module, earlier, registries, true);
+	await writeRun(ctx, run, workedOut, rebase);
 }
 
 /** A run as it stands, with what is undated and what each limit has come to worked out afresh. */
@@ -234,8 +234,8 @@ export async function readRun(
 	const registries = { modules: registry, measures: measureRegistry };
 	const { steps, items, stored, result } = await workOut(ctx, run, module, earlier, registries);
 
-	const labelOf = async ({ facts, payload, itemId }: LineRow) =>
-		(facts ?? (await factsOf(ctx, module, payload, programId)))?.label ??
+	const labelOf = async ({ facts, payload, itemId, details }: LineRow) =>
+		(facts ?? (await factsOf(ctx, module, payload, programId, details)))?.label ??
 		`Item ${items.find((item) => item.id === itemId)!.position}`;
 	const occurrences: RunView['occurrences'] = [];
 	for (const step of steps) {
