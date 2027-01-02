@@ -24,20 +24,42 @@ type Plan = {
 	from?: Basis['from'];
 };
 type Undated = { reason: LayoutResult['undated'][number]['reason'] };
+/** An occurrence on its days, before its lines are checked. */
+type Dated = Omit<OccurrenceOut, 'due' | 'lapsed'>;
 /** A step that has been given its days, for later steps to count from. */
-type Placed = { step: StepIn; out: OccurrenceOut; stored?: OccurrenceIn };
+type Placed = { step: StepIn; out: Dated; stored?: OccurrenceIn; nothingDue: boolean };
 /** A line that counts toward the rules. A done one may carry its item's facts as they were. */
 type Standing = { line: LineOut; state: 'todo' | 'done'; ownFacts?: ItemFacts };
 
+/**
+ * What is left out depends on the days, and the days on which steps have nothing due, since those do
+ * not hold up the steps after them. So the steps are laid out as if each had something due, and then
+ * again each time the first one that turns out to have nothing is found. A step's days rest only on
+ * the steps before it, so the ones after are judged on the days they then have. One that is found is
+ * never taken back, so there is at most one round more than there are steps.
+ */
 export function layOut(input: LayoutInput): LayoutResult {
-	const occurrences: OccurrenceOut[] = [];
+	const nothingDue = new Set<string>();
+	for (;;) {
+		const result = layOutWith(nothingDue, input);
+		const found = result.occurrences.find(
+			(o) => isOpen(o, input) && !o.due && !nothingDue.has(o.stepId)
+		);
+		if (!found) return result;
+		nothingDue.add(found.stepId);
+	}
+}
+
+/** Lays the steps out, taking those named to have nothing due. */
+function layOutWith(nothingDue: Set<string>, input: LayoutInput): LayoutResult {
+	const occurrences: Dated[] = [];
 	const undated: LayoutResult['undated'] = [];
 	const placed = new Map<string, Placed>();
 
 	for (const step of input.steps) {
 		const { trigger } = step;
 		const stored = input.occurrences.filter((o) => o.stepId === step.id);
-		let outs: OccurrenceOut[];
+		let outs: Dated[];
 		if (trigger.kind === 'whenever') {
 			outs = layOutWhenever(step, trigger, stored, input);
 		} else {
@@ -52,7 +74,12 @@ export function layOut(input: LayoutInput): LayoutResult {
 		const latest = outs.filter((o) => !o.remove).at(-1);
 		if (latest) {
 			const before = stored.find((o) => o.number === latest.number);
-			placed.set(step.id, { step, out: latest, stored: before });
+			placed.set(step.id, {
+				step,
+				out: latest,
+				stored: before,
+				nothingDue: nothingDue.has(step.id)
+			});
 		}
 	}
 	return { ...checkLines(occurrences, input), undated };
@@ -60,7 +87,7 @@ export function layOut(input: LayoutInput): LayoutResult {
 
 /** The occurrences with each line checked against the rules, and what each limit has come to. */
 function checkLines(
-	occurrences: OccurrenceOut[],
+	occurrences: Dated[],
 	input: LayoutInput
 ): Pick<LayoutResult, 'occurrences' | 'totals'> {
 	const { steps, entries, rules, choices, moduleFindings, season } = input;
@@ -69,7 +96,7 @@ function checkLines(
 		const stored = input.occurrences.find(
 			(o) => o.stepId === out.stepId && o.number === out.number
 		);
-		const mayStillGoDown = !out.remove && (!stored || stored.state === 'open');
+		const mayStillGoDown = isOpen(out, input);
 		return out.lines.flatMap((line): Standing[] => {
 			const before = stored?.lines.find((l) => l.state === 'done' && isSameLine(l, line));
 			if (before) return [{ line, state: 'done', ownFacts: before.facts }];
@@ -97,19 +124,40 @@ function checkLines(
 	});
 	const checked = new Map(known.map(({ line }, i) => [line, result.lines[i]]));
 	return {
-		occurrences: occurrences.map((o) => ({
-			...o,
-			lines: o.lines.map((l) => checked.get(l) ?? l)
-		})),
+		occurrences: occurrences.map((o) => {
+			const isDue = ({ line, state }: Standing) => state === 'todo' && !checked.get(line)?.leftOut;
+			const due = placed.some((standing) => o.lines.includes(standing.line) && isDue(standing));
+			return {
+				...o,
+				due,
+				lapsed: !due && isOpen(o, input) && mayLapse(o, input),
+				lines: o.lines.map((l) => checked.get(l) ?? l)
+			};
+		}),
 		totals: result.totals
 	};
+}
+
+/** Whether an occurrence is still open, and not about to be taken away. */
+function isOpen({ stepId, number, remove }: Dated, { occurrences }: LayoutInput): boolean {
+	const stored = occurrences.find((o) => o.stepId === stepId && o.number === number);
+	return !remove && (!stored || stored.state === 'open');
+}
+
+/**
+ * Whether a step closes once nothing in it is due. One does when its year is over, or it would come
+ * back the next year. One put where it is by hand waits for whoever put it there, and a whenever
+ * step for its condition.
+ */
+function mayLapse({ basis }: Dated, { season, today }: LayoutInput): boolean {
+	return season < Number(today.slice(0, 4)) && !basis.byHand && basis.trigger !== 'whenever';
 }
 
 /**
  * Done lines the layout has no place for: their step is gone or has lost its day, or their item is
  * gone or no longer goes on that subject. They went down all the same, so they still count.
  */
-function doneButNotLaidOut(occurrences: OccurrenceOut[], input: LayoutInput): Standing[] {
+function doneButNotLaidOut(occurrences: Dated[], input: LayoutInput): Standing[] {
 	return input.occurrences.flatMap((stored) => {
 		const out = occurrences.find((o) => o.stepId === stored.stepId && o.number === stored.number);
 		return stored.lines
@@ -129,7 +177,7 @@ function layOutOnce(
 	stored: OccurrenceIn | undefined,
 	input: LayoutInput,
 	placed: Map<string, Placed>
-): OccurrenceOut | Undated {
+): Dated | Undated {
 	if (stored && stored.state !== 'open') return asStored(step, stored);
 	const plan = planFor(trigger, input, placed);
 	if (stored?.pinned) {
@@ -146,7 +194,7 @@ function layOutWhenever(
 	trigger: Whenever,
 	stored: OccurrenceIn[],
 	{ conditions, today }: LayoutInput
-): OccurrenceOut[] {
+): Dated[] {
 	const condition = conditions[step.id] ?? 'does_not_hold';
 	const outs = [...stored]
 		.sort((a, b) => a.number - b.number)
@@ -158,10 +206,10 @@ function layOutWhenever(
 			return { ...out, remove: condition === 'does_not_hold' && !started };
 		});
 
-	const isOpen = stored.some((o) => o.state === 'open');
+	const hasOpen = stored.some((o) => o.state === 'open');
 	const lastClosed = latestOf(stored.map((o) => o.closedOn));
 	const rested = lastClosed === null || diffDays(lastClosed, today) >= trigger.restDays;
-	if (condition === 'holds' && !isOpen && rested) {
+	if (condition === 'holds' && !hasOpen && rested) {
 		const number = Math.max(0, ...stored.map((o) => o.number)) + 1;
 		const plan = planFromDay(today, trigger.windowDays);
 		outs.push(openOccurrence(step, number, plan, undefined, today));
@@ -209,36 +257,49 @@ function planFor(
 /** The day of an earlier step that a later one counts from. */
 function countedFrom(
 	{ stepId, itemId }: After,
-	{ step, out, stored }: Placed,
+	{ step, out, stored, nothingDue }: Placed,
 	today: PlainDate
 ): NonNullable<Basis['from']> {
-	const itemDone = itemId === undefined ? null : itemDoneOn(itemId, step, stored);
+	// With nothing due it is waiting for nobody, so it counts as it would once closed.
+	const isWaiting = (!stored || stored.state === 'open') && !nothingDue;
+	const itemDone = itemId === undefined ? null : itemDoneOn(itemId, step, isWaiting, stored);
 	if (itemDone !== null) return { stepId, itemId, date: itemDone, happened: true };
 	if (stored?.state === 'done' && stored.closedOn !== null) {
 		return { stepId, date: stored.closedOn, happened: true };
 	}
+	if (isWaiting) return { stepId, date: later(out.expectedOn, today), happened: false };
+	const lastDone = lastDoneOn(stored?.lines ?? []);
+	if (lastDone !== null) return { stepId, date: lastDone, happened: true };
 	// A step that was skipped should not move the rest, so it counts as if it had gone to plan.
-	const isOpen = !stored || stored.state === 'open';
-	return { stepId, date: isOpen ? later(out.expectedOn, today) : out.expectedOn, happened: false };
+	return { stepId, date: out.expectedOn, happened: false };
 }
 
 /** The last day an item was done, once none of its lines is left to do. */
-function itemDoneOn(itemId: string, step: StepIn, stored?: OccurrenceIn): PlainDate | null {
+function itemDoneOn(
+	itemId: string,
+	step: StepIn,
+	isWaiting: boolean,
+	stored?: OccurrenceIn
+): PlainDate | null {
 	if (!stored) return null;
 	let lines = stored.lines.filter((l) => l.itemId === itemId);
-	if (stored.state === 'open') {
-		// While the step is open the item goes where it says now, which may not be stored yet.
+	if (isWaiting) {
+		// While the step has something due the item goes where it says now, which may not be stored yet.
 		const subjects = step.items.find((i) => i.id === itemId)?.facts.subjects ?? [];
 		if (!subjects.every((s) => lines.some((l) => l.subject === s))) return null;
 		lines = lines.filter((l) => subjects.includes(l.subject));
 		if (lines.some((l) => l.state === 'todo')) return null;
 	}
-	// A closed step has nothing left to do, even where a line was left out and never done.
+	// Otherwise nothing of it is left to do, even where a line was left out and never done.
+	return lastDoneOn(lines);
+}
+
+function lastDoneOn(lines: LineIn[]): PlainDate | null {
 	return latestOf(lines.filter((l) => l.state === 'done').map((l) => l.doneOn));
 }
 
 /** A done or skipped occurrence. Nothing that happens later changes it. */
-function asStored(step: StepIn, o: OccurrenceIn): OccurrenceOut {
+function asStored(step: StepIn, o: OccurrenceIn): Dated {
 	return {
 		stepId: step.id,
 		number: o.number,
@@ -264,7 +325,7 @@ function openOccurrence(
 	{ expectedOn, dueStart, dueEnd, from }: Plan,
 	stored: OccurrenceIn | undefined,
 	today: PlainDate
-): OccurrenceOut {
+): Dated {
 	// A line still to do is checked as going down today once its day has passed.
 	const on = later(expectedOn, today);
 	const lines = step.items.flatMap(({ id, facts }) =>

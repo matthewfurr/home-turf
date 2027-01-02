@@ -511,6 +511,8 @@ describe('what is stored', () => {
 			dueEnd: '2027-03-08',
 			basis: { trigger: 'milestone', byHand: false, overdue: false, movedDays: 2 },
 			remove: false,
+			due: false,
+			lapsed: false,
 			lines: [
 				{ itemId: 's1-item', subject: 'front', on: '2027-03-03', leftOut: false, findings: [] }
 			]
@@ -748,6 +750,135 @@ describe('the rules along the timeline', () => {
 
 		it('counts by its item’s facts when it has none of its own', () => {
 			expect(check([early, later])).toEqual({ leftOut: false, applied: 2 });
+		});
+	});
+
+	describe('a step with nothing due', () => {
+		const round5: Trigger = { kind: 'after', stepId: 'r4', minDays: 28, maxDays: 42 };
+		const rounds = [feedStep('r4', '08-10', { fert: 1 }), step('r5', round5)];
+		const season = input({ steps: rounds, rules: [feeding] });
+		const keepFert = [{ itemId: 'fert', ruleKey: 'feed:front', subject: 'front' }];
+
+		it('does not hold up the step after it once its window has closed', () => {
+			const before = layOut({ ...season, today: '2027-08-14' });
+			expect(of(before, 'r4').due).toBe(true);
+			expect(of(before, 'r5').expectedOn).toBe('2027-09-11');
+
+			for (const today of ['2027-08-20', '2027-11-20']) {
+				const r = layOut(feed(before, { today }));
+				expect(of(r, 'r4')).toMatchObject({
+					due: false,
+					lapsed: false,
+					lines: [{ leftOut: true }]
+				});
+				expect(of(r, 'r5')).toMatchObject({
+					expectedOn: '2027-09-07',
+					due: true,
+					basis: { from: { stepId: 'r4', date: '2027-08-10', happened: false } }
+				});
+				expect(layOut(feed(r))).toEqual(r);
+			}
+		});
+
+		it('is counted from as any open step is once its item is kept', () => {
+			const dropped = layOut({ ...season, today: '2027-08-20' });
+			const kept = layOut(feed(dropped, { choices: keepFert }));
+			expect(of(kept, 'r4').due).toBe(true);
+			expect(of(kept, 'r5').expectedOn).toBe('2027-09-17');
+			const later = layOut(feed(kept, { today: '2027-08-25' }));
+			expect(of(later, 'r5').expectedOn).toBe('2027-09-22');
+		});
+
+		it('counts from its latest done line when it is partly done', () => {
+			const steps = [feedStep('r4', '08-10', { fert: 1, lime: 0, iron: 0 }), rounds[1]];
+			const given = after(input({ steps, rules: [feeding], today: '2027-08-14' }), {
+				r4: (o) =>
+					line('iron', { state: 'done', doneOn: '2027-08-12' })(
+						line('lime', { state: 'done', doneOn: '2027-08-13' })(o)
+					)
+			});
+			expect(of(layOut(given), 'r5').expectedOn).toBe('2027-09-11');
+			const r = layOut({ ...given, today: '2027-11-20' });
+			expect(of(r, 'r4').due).toBe(false);
+			expect(of(r, 'r5')).toMatchObject({
+				expectedOn: '2027-09-10',
+				basis: { from: { stepId: 'r4', date: '2027-08-13', happened: true } }
+			});
+		});
+
+		it('counts from the day a named item was done, as once it is closed', () => {
+			const r4 = feedStep('r4', '08-10', { fert: 1, lime: 0 });
+			// The window is for the front only, so what is left of it is left out there.
+			r4.items[0].facts.subjects = ['front', 'back'];
+			const steps = [r4, { ...rounds[1], trigger: { ...round5, itemId: 'fert' } }];
+			const given = after(input({ steps, rules: [feeding], today: '2027-08-14' }), {
+				r4: (o) =>
+					line(
+						'fert',
+						{ state: 'done', doneOn: '2027-08-12' },
+						'back'
+					)(line('lime', { state: 'done', doneOn: '2027-08-13' })(o))
+			});
+			expect(of(layOut({ ...given, today: '2027-11-20' }), 'r5').expectedOn).toBe('2027-09-09');
+		});
+
+		it('lets each step after it be judged on the day it then has', () => {
+			// Five weeks after today would be past the window, and after Round 4 it is not.
+			const fall: Rule = { ...feeding, key: 'fall:front', tag: 'fall', from: '09-01', to: '09-20' };
+			const r5 = step('r5', round5, { lime: ['front'] });
+			r5.items[0].facts.tags = ['fall'];
+			const steps = [rounds[0], r5, step('r6', { ...round5, stepId: 'r5' })];
+			const r = layOut(input({ steps, rules: [feeding, fall], today: '2027-09-10' }));
+			expect(r.occurrences.map((o) => [o.stepId, o.expectedOn, o.due])).toEqual([
+				['r4', '2027-08-10', false],
+				['r5', '2027-09-07', true],
+				['r6', '2027-10-08', true]
+			]);
+		});
+
+		it('does not hold up the rest through a whole row of them', () => {
+			const again = { kind: 'after' as const, minDays: 7, maxDays: 14 };
+			const steps = [
+				rounds[0],
+				{ ...feedStep('r5', '01-01', { more: 1 }), trigger: { ...again, stepId: 'r4' } },
+				step('r6', { ...again, stepId: 'r5' })
+			];
+			const r = layOut(input({ steps, rules: [feeding], today: '2027-11-20' }));
+			expect(r.occurrences.map((o) => [o.expectedOn, o.due])).toEqual([
+				['2027-08-10', false],
+				['2027-08-17', false],
+				['2027-08-24', true]
+			]);
+		});
+
+		it('counts from its day when it has nothing in it at all', () => {
+			const steps = [step('r4', rounds[0].trigger, {}), rounds[1]];
+			const r = layOut(input({ steps, today: '2027-11-20' }));
+			expect(of(r, 'r4')).toMatchObject({ due: false, lines: [] });
+			expect(of(r, 'r5').expectedOn).toBe('2027-09-07');
+		});
+
+		it('counts from where it was put by hand', () => {
+			const given = after(season, { r4: pinned('2027-09-01', '2027-09-03') });
+			const r = layOut({ ...given, today: '2027-11-20' });
+			expect(of(r, 'r4').due).toBe(false);
+			expect(of(r, 'r5').expectedOn).toBe('2027-09-29');
+		});
+
+		it('lapses once its year is over, unless it was put there by hand', () => {
+			const today = '2028-01-05';
+			const given = after(season, {});
+			expect(of(layOut({ ...given, today: '2027-12-31' }), 'r4').lapsed).toBe(false);
+			const over = layOut({ ...given, today });
+			expect(over.occurrences.map((o) => [o.stepId, o.due, o.lapsed])).toEqual([
+				['r4', false, true],
+				['r5', true, false]
+			]);
+			expect(of(layOut({ ...given, today, choices: keepFert }), 'r4').lapsed).toBe(false);
+			const moved = after(season, { r4: pinned('2027-09-01', '2027-09-03') });
+			expect(of(layOut({ ...moved, today }), 'r4').lapsed).toBe(false);
+			const closed = after(season, { r4: skipped('2027-08-10') });
+			expect(of(layOut({ ...closed, today }), 'r4').lapsed).toBe(false);
 		});
 	});
 

@@ -149,6 +149,10 @@ export type OccurrenceOut = {
 	dueEnd: PlainDate;
 	basis: Basis;
 	remove: boolean;
+	/** Whether it is open with a line still to do that is not left out. */
+	due: boolean;
+	/** Whether its year ended with nothing in it due, so that it is to be closed. */
+	lapsed: boolean;
 	lines: LineOut[];
 };
 export type Total = {
