@@ -1,4 +1,5 @@
 /** Gathers what a run is laid out from, and works it out. It may hold rows, but writes none. */
+import { isDeepStrictEqual } from 'node:util';
 import { asc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
 import { layOut } from '../../engine/layout';
@@ -48,11 +49,21 @@ export type WorkedOut = {
 	stored: StoredOccurrence[];
 	/** The occurrences that are to close, by id, each with its lines as they last came out. */
 	closing: Map<string, LineOut[]>;
+	/** Those of them that lapsed, by id. What is still to do in them is to be skipped. */
+	lapsed: Set<string>;
 	/** Lines to do that are to go, whatever the layout says. */
 	dropped: LineRow[];
 	/** The areas there are, archived or not. */
 	areaIds: Set<string>;
 	result: LayoutResult;
+};
+
+/** What someone has just done to an occurrence, by its id, where that bears on how it is laid out. */
+export type Acted = {
+	/** Its lines were done, skipped or corrected. What is left out does not count as left to do. */
+	actedOn?: string;
+	/** Lines of it were put back, or the whole of its task. */
+	putBack?: { id: string; wholeTask: boolean };
 };
 
 /** A step left untitled is stored with no title, and named after wherever it now is. */
@@ -63,8 +74,7 @@ export function titleOf(step: { title: string; position: number }): string {
 /**
  * Lays a run out from everything stored that bears on it. `earlier` is the runs placed before it.
  * `toWrite` is for a result that will be stored: it holds the run's tasks, so that nobody closes or
- * moves one meanwhile, and closes the occurrences with nothing left to do. `actedOn` is the one whose
- * lines someone has just changed, where what is left out does not count as left to do.
+ * moves one meanwhile, and closes the occurrences with nothing left to do.
  */
 export async function workOut(
 	ctx: Ctx,
@@ -73,7 +83,7 @@ export async function workOut(
 	earlier: string[],
 	registries: Registries,
 	toWrite = false,
-	actedOn?: string
+	{ actedOn, putBack }: Acted = {}
 ): Promise<WorkedOut> {
 	const today = await yardToday(ctx);
 	if (toWrite) await holdTasks(ctx, run.id);
@@ -147,26 +157,50 @@ export async function workOut(
 		moduleFindings: refused.flatMap((id) => refusedFindings(id, facts.get(id)?.subjects ?? []))
 	};
 
+	// The occurrence that is to stay where it is, as if it had been put there by hand.
+	let keptInPlace: string | undefined;
 	const layOutNow = async () => {
-		const now = { ...input, occurrences: stored.map(toOccurrenceIn) };
-		const result = layOut(now);
+		const occurrences = stored.map((o) => toOccurrenceIn(o, o.id === keptInPlace));
+		const now = { ...input, occurrences };
+		let result = layOut(now);
 		if (!module.findings) return result;
-		// The module judges lines on their days, which are not known until they are laid out.
-		const lines = result.occurrences.filter((o) => !o.remove).flatMap((o) => o.lines);
-		const found = await module.findings(ctx, runRef, lines);
-		return layOut({ ...now, moduleFindings: [...now.moduleFindings, ...found] });
+		// The module judges lines on their days, which are not known until they are laid out. What it
+		// leaves out can move the steps after, and it is then asked again. Those after the first are
+		// settled after the second and so on, so there is no need to ask more often than that.
+		for (let asked = 0; asked <= laidOut.length; asked++) {
+			const lines = linesToJudge(result);
+			const found = await module.findings(ctx, runRef, lines);
+			result = layOut({ ...now, moduleFindings: [...now.moduleFindings, ...found] });
+			if (isDeepStrictEqual(linesToJudge(result).map(dayOf), lines.map(dayOf))) break;
+		}
+		return result;
 	};
 	let result = await layOutNow();
 	const closing: WorkedOut['closing'] = new Map();
+	const lapsed: WorkedOut['lapsed'] = new Set();
 	while (toWrite) {
+		const back = stored.find((o) => o.id === putBack?.id);
+		if (back && !keptInPlace && !hasDue(back, result)) {
+			// Nobody should lose a task they put back, or a note on one, or see a line they put back
+			// skipped again at once because its year is over.
+			const wouldLapse = result.occurrences.some((out) => isOf(out, back) && out.lapsed);
+			if (putBack?.wholeTask || back.task?.notes || wouldLapse) {
+				keptInPlace = back.id;
+				result = await layOutNow();
+				continue;
+			}
+		}
+		const isLapsed = (o: StoredOccurrence) =>
+			mayChange(o) && result.occurrences.some((out) => isOf(out, o) && out.lapsed);
 		const finished = stored.filter(
-			(o) => o.state === 'open' && isFinished(o, result, o.id === actedOn)
+			(o) => o.state === 'open' && (isLapsed(o) || isFinished(o, result, o.id === actedOn))
 		);
 		if (!finished.length) break;
 		for (const o of finished) {
 			const lines = result.occurrences.find((out) => isOf(out, o) && !out.remove)?.lines ?? [];
 			// What is left out stays in it, still to do, as when someone does the whole task.
 			dropped.push(...takeToDo(o, (l) => !lines.some((out) => isSameLine(out, l))));
+			if (isLapsed(o)) lapsed.add(o.id);
 			close(o, today);
 			closing.set(o.id, lines);
 		}
@@ -174,7 +208,7 @@ export async function workOut(
 		result = await layOutNow();
 	}
 	const areaIds = new Set(areas.map((a) => a.id));
-	return { module, steps, items, stored, closing, dropped, areaIds, result };
+	return { module, steps, items, stored, closing, lapsed, dropped, areaIds, result };
 }
 
 /** Whether a layout may change an occurrence. A task someone has closed stays, and its step with it. */
@@ -184,6 +218,20 @@ export function mayChange({ state, task }: StoredOccurrence): boolean {
 
 export function isOf(out: OccurrenceOut, stored: StoredOccurrence): boolean {
 	return out.stepId === stored.stepId && out.number === stored.number;
+}
+
+/** Whether anything in an open occurrence will be due. One that has lost its day is as it was. */
+export function hasDue(stored: StoredOccurrence, { occurrences }: LayoutResult): boolean {
+	const out = occurrences.find((o) => isOf(o, stored));
+	return out ? out.due : stored.lines.some((l) => l.state === 'todo' && !l.leftOut);
+}
+
+function linesToJudge({ occurrences }: LayoutResult): LineOut[] {
+	return occurrences.filter((o) => !o.remove).flatMap((o) => o.lines);
+}
+
+function dayOf({ itemId, subject, on }: LineOut) {
+	return { itemId, subject, on };
 }
 
 type LineKey = { itemId: string; subject: string };
@@ -322,10 +370,10 @@ async function subjectsOfItems(ctx: Ctx, itemIds: string[]): Promise<Map<string,
 	);
 }
 
-function toOccurrenceIn(stored: StoredOccurrence): OccurrenceIn {
+function toOccurrenceIn(stored: StoredOccurrence, keptInPlace: boolean): OccurrenceIn {
 	const { stepId, number, state, closedOn, expectedOn, baselineExpectedOn } = stored;
-	// A step with nothing left to do has no task, and its basis then remembers that it was moved.
-	const pinned = stored.task ? stored.task.pinned : stored.basis.byHand;
+	// Without a task, its basis says whether it was moved.
+	const pinned = keptInPlace || (stored.task ? stored.task.pinned : stored.basis.byHand);
 	// The task is what gets moved by hand, so the window it was given is on the task.
 	const { dueStart, dueEnd } = pinned && stored.task ? stored.task : stored;
 	return {

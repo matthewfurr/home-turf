@@ -10,7 +10,7 @@ import { modules } from '../engine/modules';
 import { checkInput } from '../forms';
 import { checkAreaInUse } from './areas';
 import type { LogEntry } from './log';
-import { closeFromTask, layOutStillDue, reopenFromTask } from './lines';
+import { closeFromTask, layOutInPlace, reopenFromTask } from './lines';
 import { attachOccurrences, occurrenceOfTask, type TaskOccurrence } from './occurrence-read';
 import { holdRuns } from './runs';
 import {
@@ -187,8 +187,8 @@ export async function updateTask(
 
 /**
  * Moves a task that is still to do by hand. From then on it stays where it was put, whatever its
- * event does. The steps that follow a step's task count from there. A step cannot go where nothing
- * in it would be due.
+ * event does, and even if everything in its step is left out there. The steps that follow a step's
+ * task count from there.
  */
 export async function rescheduleTask(
 	ctx: Ctx,
@@ -208,7 +208,7 @@ export async function rescheduleTask(
 		}
 		const moved = await changeTask(inTx, id, { ...window, pinned: true });
 		if (!step) return moved;
-		await layOutStillDue(inTx, step);
+		await layOutInPlace(inTx, step);
 		return getTask(inTx, id);
 	});
 }
@@ -252,7 +252,7 @@ export async function skipTask(ctx: Ctx, id: string): Promise<Task> {
 /**
  * Puts a done or skipped task back to do. One that follows an event, and was not moved by hand,
  * takes the event's dates as they are now: it did not move while it was closed. A step's task takes
- * every line with it.
+ * every line with it, and keeps its own dates if all of them are then left out.
  */
 export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 	return ctx.db.transaction(async (tx) => {

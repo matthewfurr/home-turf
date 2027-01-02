@@ -31,8 +31,10 @@ import {
 	updateItem,
 	updateStep
 } from './programs';
+import { markDone } from './lines';
 import { listLog } from './log';
 import { storeRain } from './rain';
+import { runsInOrder } from './run-order';
 import { layOutAll, layOutProgram, layOutRun, readRun, type RunView } from './runs';
 import { completeTask, getTask, listTasks, rescheduleTask, updateTask } from './tasks';
 import { weekView } from './week';
@@ -311,17 +313,17 @@ describe("a step's task", () => {
 		use({ ...rule, kind: 'window', tag: 'n', subject: areaA, from: '03-01', to: '04-30' });
 		await layOutAll(t.ctx());
 		const before = await everything();
-		expect(before.tasks.map((row) => row.dueStart)).toEqual(['2028-04-01']);
+		expect(linesOf(await readRun(t.ctx(), p.id, 2027))).toMatchObject([{ leftOut: true }]);
+		const kept = { dueStart: '2027-06-01', dueEnd: '2027-06-02', pinned: true };
+		expect(await getTask(t.ctx(), first.id)).toMatchObject(kept);
 		await layOutAll(t.ctx());
 		expect(await everything()).toEqual(before);
 
-		// Allowed there after all, it comes back where it was put, and stays.
+		// Allowed there after all, it is the same task, and stays.
 		use();
 		await layOutAll(t.ctx());
-		const [back] = await listTasks(t.ctx(), {});
-		expect(back).toMatchObject({ dueStart: '2027-06-01', dueEnd: '2027-06-02', pinned: true });
-		await layOutAll(t.ctx());
-		expect(await getTask(t.ctx(), back.id)).toEqual(back);
+		expect(linesOf(await readRun(t.ctx(), p.id, 2027))).toMatchObject([{ leftOut: false }]);
+		expect(await getTask(t.ctx(), first.id)).toMatchObject(kept);
 	});
 
 	it('is read with its step in one query, however many tasks there are', async () => {
@@ -988,6 +990,156 @@ describe('a year that is over', () => {
 		const run = await readRun(newYear, p.id, 2027);
 		expect(run.occurrences).toMatchObject([{ expectedOn: '2027-12-20', basis: { overdue: true } }]);
 		expect((await readRun(newYear, p.id, 2028)).occurrences).toHaveLength(2);
+	});
+
+	describe('with a step that has nothing due', () => {
+		const at = (day: string) => t.ctx(undefined, new Date(`${day}T16:00:00Z`));
+		const newYear = '2028-01-05';
+		const summer = () =>
+			use({ ...rule, kind: 'window', tag: 'n', subject: areaA, from: '05-01', to: '08-15' });
+
+		/** Round 4 on August 10, whose feed has to go down by August 15, and a round that follows it. */
+		async function rounds() {
+			summer();
+			const p = await newProgram();
+			const round4 = await addStep(t.ctx(), p.id, { trigger: on('08-10') });
+			const feed = await addItem(t.ctx(), round4.id, {
+				payload: { label: 'Feed', subjects: [areaA], tags: ['n'] }
+			});
+			const lime = await newItem(round4.id, 'Lime', [areaA]);
+			const round5 = await addStep(t.ctx(), p.id, {
+				trigger: { kind: 'after', stepId: round4.id, minDays: 28, maxDays: 42 }
+			});
+			await newItem(round5.id, 'Potash', [areaA]);
+			const old = async (day = newYear) => (await readRun(at(day), p.id, 2027)).occurrences;
+			return { p, feed, lime, old };
+		}
+		/** The runs that can still change, in the order they are placed. */
+		const placed = async (day: string) => (await runsInOrder(at(day))).map((run) => run.season);
+
+		it('closes it as skipped, and the new year is not placed behind it', async () => {
+			const { lime, old } = await rounds();
+			await deleteItem(t.ctx(), lime.id);
+			await layOutAll(at('2027-08-20'));
+			expect(await old('2027-08-20')).toMatchObject([
+				{ state: 'open', taskId: null, lines: [{ state: 'todo', leftOut: true }] },
+				{ state: 'open', expectedOn: '2027-09-07' }
+			]);
+			const [, next] = await old('2027-08-20');
+			await completeTask(at('2027-09-07'), next.taskId!);
+			await layOutAll(at('2027-12-31'));
+			expect((await old('2027-12-31'))[0].state).toBe('open');
+			expect(await placed('2027-12-31')).toEqual([2027, 2028]);
+
+			const told = vi.spyOn(modules.test, 'onLine');
+			await layOutAll(at(newYear));
+			const closed = await old();
+			expect(closed).toMatchObject([
+				{
+					state: 'skipped',
+					closedOn: newYear,
+					expectedOn: '2027-08-10',
+					taskId: null,
+					lines: [{ state: 'skipped', leftOut: true, findings: [{ ruleKey: 'r' }] }]
+				},
+				{ state: 'done', closedOn: '2027-09-07' }
+			]);
+			// As it is told when somebody skips one.
+			expect(told.mock.calls.map(([, change]) => [change.kind, change.lineId])).toEqual([
+				['skipped', closed[0].lines[0].id]
+			]);
+			expect(await placed(newYear)).toEqual([2028]);
+
+			const before = await everything();
+			await layOutAll(at(newYear));
+			expect(await everything()).toEqual(before);
+			// Nor does it come back once its window opens again.
+			await layOutAll(at('2028-05-02'));
+			expect(await old('2028-05-02')).toEqual(closed);
+		});
+
+		it('closes it as done on its latest done line when it is partly done', async () => {
+			const { old } = await rounds();
+			const [feed, lime] = (await old('2027-08-12'))[0].lines;
+			await markDone(at('2027-08-12'), { lineId: lime.id });
+			await layOutAll(at(newYear));
+			expect((await old())[0]).toMatchObject({
+				state: 'done',
+				closedOn: '2027-08-12',
+				lines: [
+					{ id: feed.id, state: 'skipped', leftOut: true },
+					{ id: lime.id, state: 'done', doneOn: '2027-08-12' }
+				]
+			});
+			const before = await everything();
+			await layOutAll(at(newYear));
+			expect(await everything()).toEqual(before);
+		});
+
+		it('leaves one that still has something due, with its task', async () => {
+			const { old } = await rounds();
+			const [{ taskId }] = await old('2027-08-12');
+			await layOutAll(at(newYear));
+			expect((await old())[0]).toMatchObject({
+				state: 'open',
+				taskId,
+				lines: [
+					{ state: 'todo', leftOut: true },
+					{ state: 'todo', leftOut: false }
+				]
+			});
+			expect(await getTask(at(newYear), taskId!)).toMatchObject({ status: 'todo' });
+			expect(await placed(newYear)).toEqual([2027, 2028]);
+		});
+
+		it('leaves one whose task was put there by hand', async () => {
+			const { lime, old } = await rounds();
+			await deleteItem(t.ctx(), lime.id);
+			const [{ taskId }] = await old('2027-08-12');
+			const window = { dueStart: '2027-09-01', dueEnd: '2027-09-03' };
+			await rescheduleTask(at('2027-08-12'), taskId!, window);
+			await layOutAll(at(newYear));
+			expect((await old())[0]).toMatchObject({ state: 'open', taskId });
+			expect(await getTask(at(newYear), taskId!)).toMatchObject({ ...window, status: 'todo' });
+		});
+	});
+});
+
+describe('what a module finds itself', () => {
+	it('is asked again once what it leaves out has moved the steps after', async () => {
+		const today = t.ctx(undefined, new Date('2027-06-20T16:00:00Z'));
+		const p = await newProgram();
+		const first = await addStep(t.ctx(), p.id, { trigger: on('05-01') });
+		const feed = await newItem(first.id, 'Feed', [areaA]);
+		const second = await addStep(t.ctx(), p.id, {
+			trigger: { kind: 'after', stepId: first.id, minDays: 60, maxDays: 70 }
+		});
+		const lime = await newItem(second.id, 'Lime', [areaA]);
+		const found = {
+			kind: 'module' as const,
+			reason: 'No.',
+			sourceUrl: '',
+			figures: {},
+			kept: false
+		};
+		// It is against the first step, and against the second only from August.
+		modules.test.findings = (_ctx, _run, lines) =>
+			Promise.resolve(
+				lines
+					.filter((l) => l.itemId === feed.id || (l.itemId === lime.id && l.on >= '2027-08-01'))
+					.map(({ itemId, subject }) => ({
+						...found,
+						ruleKey: 'own',
+						effect: 'left_out' as const,
+						itemId,
+						subject
+					}))
+			);
+		await layOutProgram(today, p.id);
+		expect((await readRun(today, p.id, 2027)).occurrences).toMatchObject([
+			{ taskId: null, lines: [{ leftOut: true }] },
+			{ expectedOn: '2027-06-30', lines: [{ leftOut: false, findings: [] }] }
+		]);
 	});
 });
 

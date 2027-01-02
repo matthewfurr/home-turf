@@ -9,7 +9,7 @@ import { AppError, type Ctx } from '../context';
 import { event, occurrence, occurrenceLine, program, programRun, programStep } from '../db/schema';
 import { measures, type MeasureRegistry } from '../engine/measures';
 import { factsOf, findModule, modules, type ModuleRegistry } from '../engine/modules';
-import { titleOf, workOut, type LineRow, type Registries } from './run-inputs';
+import { titleOf, workOut, type Acted, type LineRow, type Registries } from './run-inputs';
 import { findRun, placedBefore, placingOrder, runsInOrder, type Run } from './run-order';
 import { writeRun } from './run-writes';
 import { yardToday } from './yard-read';
@@ -50,16 +50,11 @@ export type RunView = {
 	undated: LayoutResult['undated'];
 	totals: Total[];
 };
-type LayOutOptions = {
+type LayOutOptions = Acted & {
 	/** Takes the days as they now come out as the best case, for when the program has changed. */
 	rebase?: boolean;
 	/** Lays out every other run that shares a subject as well. On unless turned off. */
 	cascade?: boolean;
-	/**
-	 * The occurrence whose lines someone has just done, skipped or corrected. What is left out no
-	 * longer holds it open: if nothing else in it is left to do, it closes.
-	 */
-	actedOn?: string;
 };
 
 /** Makes the year's run of every program that is not archived, where there is none. */
@@ -156,7 +151,7 @@ export async function layOutRunsFollowing(
 async function layOutRuns(
 	ctx: Ctx,
 	runIds: string[],
-	{ rebase = false, cascade = true, actedOn }: LayOutOptions,
+	{ rebase = false, cascade = true, ...acted }: LayOutOptions,
 	registries: Registries
 ): Promise<void> {
 	if (!runIds.length) return;
@@ -173,7 +168,7 @@ async function layOutRuns(
 			const before = await subjectsOf(inTx, [run.id]);
 			if (!named && !before.some((subject) => touched.has(subject))) continue;
 			if (!run.archived) {
-				await layOutOne(inTx, run, placedBefore(run, order), named && rebase, registries, actedOn);
+				await layOutOne(inTx, run, placedBefore(run, order), named && rebase, registries, acted);
 			}
 			for (const subject of [...before, ...(await subjectsOf(inTx, [run.id]))]) {
 				touched.add(subject);
@@ -217,12 +212,12 @@ async function layOutOne(
 	earlier: string[],
 	rebase: boolean,
 	registries: Registries,
-	actedOn?: string
+	acted: Acted
 ): Promise<void> {
 	const module = findModule(registries.modules, run.module);
 	// A module that is gone may have left programs behind. What they planned stays as it was.
 	if (!module) return;
-	const workedOut = await workOut(ctx, run, module, earlier, registries, true, actedOn);
+	const workedOut = await workOut(ctx, run, module, earlier, registries, true, acted);
 	await writeRun(ctx, run, workedOut, rebase);
 }
 

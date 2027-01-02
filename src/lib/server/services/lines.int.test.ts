@@ -17,6 +17,7 @@ import {
 import { modules, type LineChange, type ModuleRegistry } from '../engine/modules';
 import { setupTestDb } from '../testing/db';
 import { testModule } from '../testing/engine-module';
+import { keep } from './choices';
 import { ensureYardEvents } from './events';
 import { correctLine, markDone, markSkipped, putBack } from './lines';
 import { listLog } from './log';
@@ -153,9 +154,21 @@ const conflict = (message: string) => ({ code: 'conflict', message });
 const noPlace = conflict(
 	'That item is no longer in the program for this area, so it cannot be put back.'
 );
-const nothingDue = conflict(
-	'Every item left in this step would be left out. Keep them in the program first.'
+const nothingToDo = conflict(
+	'Everything left in this step is left out, so there is nothing to mark as done. Keep an item in the program, or skip the step.'
 );
+/** Every row a layout could write. */
+const everyRow = async () => ({
+	occurrences: await t.db.select().from(occurrence).orderBy(occurrence.id),
+	lines: await t.db.select().from(occurrenceLine).orderBy(occurrenceLine.id),
+	tasks: await t.db.select().from(task).orderBy(task.id),
+	log: await t.db.select().from(logEntry).orderBy(logEntry.sequence)
+});
+async function expectNoMoreWrites() {
+	const before = await everyRow();
+	await layOutAll(t.ctx());
+	expect(await everyRow()).toEqual(before);
+}
 
 describe('doing lines', () => {
 	it('does one line, then the rest, and closes the task on the day of the last', async () => {
@@ -505,26 +518,113 @@ describe('putting back', () => {
 		expect(await logged()).toEqual(['done', 'reopened']);
 	});
 
-	it('refuses to put back a line that would still be left out', async () => {
+	it('puts back a line that is still left out, and opens the step without a task', async () => {
 		await leaveOutB();
 		await skipTask(t.ctx(), taskId);
-		const before = await theStep();
-		await expect(putBack(t.ctx(), { lineId: bOnA }, registry)).rejects.toMatchObject(nothingDue);
-		expect(await theStep()).toEqual(before);
-		expect(before.state).toBe('skipped');
-		expect(await logged()).toEqual(['skipped']);
+		await putBack(t.ctx(), { lineId: bOnA }, registry);
+		const now = await theStep();
+		expect(now).toMatchObject({ state: 'open', closedOn: null, taskId: null });
+		expect(now.lines).toMatchObject([
+			{ state: 'skipped' },
+			{ state: 'skipped' },
+			{ id: bOnA, state: 'todo', leftOut: true, findings: [{ ruleKey: rule.key }] }
+		]);
+		await expectNoMoreWrites();
+
+		await keepB();
+		await layOutAll(t.ctx());
+		const back = await theStep();
+		expect(await getTask(t.ctx(), back.taskId!)).toMatchObject({ status: 'todo', pinned: false });
 	});
 
-	it('refuses to put a task back when everything in it would be left out', async () => {
+	it('puts back a left-out line beside one that is done, which keeps its day', async () => {
+		await leaveOutB();
+		await completeTask(t.ctx(), taskId, { on: '2027-03-10' });
+		await putBack(t.ctx(), { lineId: bOnA }, registry);
+		expect(await theStep()).toMatchObject({
+			state: 'open',
+			taskId: null,
+			lines: [{ state: 'done', doneOn: '2027-03-10' }, { state: 'done' }, { leftOut: true }]
+		});
+		expect(await nextExpected()).toBe('2027-04-07');
+	});
+
+	it('keeps the task with a left-out line that is put back when it was put there by hand', async () => {
+		const window = { dueStart: '2027-04-01', dueEnd: '2027-04-03' };
+		await rescheduleTask(t.ctx(), taskId, window);
+		await leaveOutB();
+		await skipTask(t.ctx(), taskId);
+		await putBack(t.ctx(), { lineId: bOnA }, registry);
+		expect(await theStep()).toMatchObject({ state: 'open', taskId, ...window });
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ ...window, status: 'todo' });
+		await expectNoMoreWrites();
+	});
+
+	it('keeps the task with a left-out line that is put back when it has a note', async () => {
+		await updateTask(t.ctx(), taskId, { notes: 'Gate code 12' });
+		await leaveOutB();
+		await skipTask(t.ctx(), taskId);
+		await putBack(t.ctx(), { lineId: bOnA }, registry);
+		expect(await theStep()).toMatchObject({ state: 'open', taskId });
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+			status: 'todo',
+			notes: 'Gate code 12',
+			pinned: true
+		});
+		await expectNoMoreWrites();
+	});
+
+	it('puts a task back where it was when everything in it is left out', async () => {
+		await updateTask(t.ctx(), taskId, { notes: 'Gate code 12' });
+		const { dueStart, dueEnd } = await getTask(t.ctx(), taskId);
 		await completeTask(t.ctx(), taskId);
 		use(summerOnly, atMost('A', 0), atMost('B', 0));
-		await expect(reopenTask(t.ctx(), taskId)).rejects.toMatchObject(nothingDue);
-		expect(await states()).toEqual(['done', 'done', 'done']);
-		expect(await getTask(t.ctx(), taskId)).toMatchObject({
-			status: 'done',
-			completedOn: '2027-03-15'
+		// Its day has changed since, but it is kept where it was.
+		await t.db
+			.update(programStep)
+			.set({ trigger: on('03-20') })
+			.where(eq(programStep.id, stepId));
+		expect(await reopenTask(t.ctx(), taskId)).toMatchObject({
+			id: taskId,
+			status: 'todo',
+			completedOn: null,
+			notes: 'Gate code 12',
+			dueStart,
+			dueEnd,
+			pinned: true,
+			occurrence: { linesDone: 0, linesTotal: 0 }
 		});
-		expect(await logged()).toEqual(['done']);
+		expect(await theStep()).toMatchObject({
+			state: 'open',
+			taskId,
+			expectedOn: dueStart,
+			basis: { byHand: true },
+			lines: Array.from({ length: 3 }, () => ({ state: 'todo', leftOut: true }))
+		});
+		expect(await logged()).toEqual(['done', 'reopened']);
+		await expectNoMoreWrites();
+	});
+
+	it('puts back what lapsed with its year, and keeps it to be decided on', async () => {
+		const newYear = t.ctx(undefined, new Date('2028-01-05T16:00:00Z'));
+		use(summerOnly, atMost('A', 0), atMost('B', 0));
+		await layOutAll(t.ctx());
+		await layOutAll(newYear);
+		expect(await theStep()).toMatchObject({ state: 'skipped', taskId: null });
+		await putBack(newYear, { lineId: aOnA }, registry);
+		const back = await theStep();
+		expect(back).toMatchObject({
+			state: 'open',
+			lines: [{ state: 'todo', leftOut: true }, {}, {}]
+		});
+		expect(await getTask(newYear, back.taskId!)).toMatchObject({
+			status: 'todo',
+			pinned: true,
+			dueStart: '2027-03-14'
+		});
+		const before = await everyRow();
+		await layOutAll(newYear);
+		expect(await everyRow()).toEqual(before);
 	});
 });
 
@@ -630,17 +730,108 @@ describe("a step's task", () => {
 		expect(await nextExpected()).toBe('2027-04-29');
 	});
 
-	it('cannot be moved to where nothing in it would be due', async () => {
-		use({ ...rule, kind: 'window', tag: 'spring', subject: 'A', from: '03-01', to: '05-31' });
-		const step = await addStep(t.ctx(), p.id, { trigger: on('05-01') });
-		await newItem(step.id, 'seed', ['A'], 0, ['spring']);
-		const own = (await thisYear()).occurrences.find((o) => o.stepId === step.id)!;
-		const before = await getTask(t.ctx(), own.taskId!);
-		await expect(
-			rescheduleTask(t.ctx(), before.id, { dueStart: '2027-07-01', dueEnd: '2027-07-02' })
-		).rejects.toMatchObject(nothingDue);
-		expect(await getTask(t.ctx(), before.id)).toEqual(before);
-		expect(before).toMatchObject({ dueStart: '2027-05-01', pinned: false });
+	describe('moved to where nothing in it is due', () => {
+		const window = { dueStart: '2027-09-01', dueEnd: '2027-09-03' };
+		let own: string;
+		let feed: string;
+
+		/** A feeding on May 1, with a note on its task, moved past the last day nitrogen may go down. */
+		beforeEach(async () => {
+			use({
+				...rule,
+				kind: 'window',
+				tag: 'nitrogen',
+				subject: 'A',
+				from: '05-01',
+				to: '08-15'
+			});
+			const step = await addStep(t.ctx(), p.id, { trigger: on('05-01') });
+			feed = (await newItem(step.id, 'feed', ['A'], 0, ['nitrogen'])).id;
+			const next = await addStep(t.ctx(), p.id, {
+				trigger: { kind: 'after', stepId: step.id, minDays: 28, maxDays: 42 }
+			});
+			await newItem(next.id, 'lime', ['A']);
+			own = (await moved()).taskId!;
+			await updateTask(t.ctx(), own, { notes: 'Gate code 12' });
+		});
+		const moved = async () => (await thisYear()).occurrences[2];
+
+		it('stays there, with its note and what was left out', async () => {
+			expect(await rescheduleTask(t.ctx(), own, window)).toMatchObject({
+				id: own,
+				...window,
+				status: 'todo',
+				pinned: true,
+				notes: 'Gate code 12',
+				occurrence: { linesDone: 0, linesTotal: 0 }
+			});
+			expect(await moved()).toMatchObject({
+				state: 'open',
+				taskId: own,
+				...window,
+				lines: [
+					{
+						state: 'todo',
+						leftOut: true,
+						findings: [{ ruleKey: rule.key, figures: { on: '2027-09-01', to: '2027-08-15' } }]
+					}
+				]
+			});
+			await expectNoMoreWrites();
+			// The step after counts from where it was put, and does not wait for it.
+			const november = t.ctx(undefined, new Date('2027-11-20T16:00:00Z'));
+			await layOutAll(november);
+			expect((await thisYear()).occurrences[3].expectedOn).toBe('2027-09-29');
+			expect(await getTask(november, own)).toMatchObject({ ...window, pinned: true });
+		});
+
+		it('is due there once its item is kept', async () => {
+			await rescheduleTask(t.ctx(), own, window);
+			await keep(t.ctx(), p.id, { itemId: feed, ruleKey: rule.key, subject: 'A' });
+			expect(await moved()).toMatchObject({
+				taskId: own,
+				...window,
+				lines: [{ leftOut: false, findings: [{ kept: true }] }]
+			});
+			expect(await completeTask(t.ctx(), own)).toMatchObject({ status: 'done' });
+		});
+
+		it('cannot be done, and says what to do instead', async () => {
+			await rescheduleTask(t.ctx(), own, window);
+			const before = await everyRow();
+			await expect(completeTask(t.ctx(), own)).rejects.toMatchObject(nothingToDo);
+			expect(await everyRow()).toEqual(before);
+			expect(changes).toEqual([]);
+		});
+
+		it('can be skipped', async () => {
+			await rescheduleTask(t.ctx(), own, window);
+			expect(await skipTask(t.ctx(), own)).toMatchObject({ id: own, status: 'skipped' });
+			expect(await moved()).toMatchObject({ state: 'skipped', lines: [{ state: 'skipped' }] });
+		});
+
+		it('can be skipped once it has no items left at all', async () => {
+			await rescheduleTask(t.ctx(), own, window);
+			await deleteItem(t.ctx(), feed);
+			await expect(completeTask(t.ctx(), own)).rejects.toMatchObject(nothingToDo);
+			expect(await skipTask(t.ctx(), own)).toMatchObject({ id: own, status: 'skipped' });
+			expect(await moved()).toMatchObject({ state: 'skipped', lines: [] });
+		});
+	});
+
+	it('cannot be done when what is left of it is left out, and keeps what was done', async () => {
+		await leaveOutB();
+		await markDone(t.ctx(), { lineId: aOnA }, {}, registry);
+		use(summerOnly, atMost('B', 0));
+		await rescheduleTask(t.ctx(), taskId, { dueStart: '2027-04-01', dueEnd: '2027-04-03' });
+		const before = await everyRow();
+		expect(await theStep()).toMatchObject({
+			state: 'open',
+			taskId,
+			lines: [{ state: 'done' }, { leftOut: true }, { leftOut: true }]
+		});
+		await expect(completeTask(t.ctx(), taskId)).rejects.toMatchObject(nothingToDo);
+		expect(await everyRow()).toEqual(before);
 	});
 
 	it('stays where it was put by hand when it is done and put back', async () => {

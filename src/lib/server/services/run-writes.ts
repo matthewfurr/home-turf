@@ -1,11 +1,13 @@
 /** Writes a run that has been worked out: its occurrences, their lines, and a task for each. */
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { LineOut, OccurrenceOut } from '../../engine/types';
 import type { Ctx } from '../context';
 import { occurrence, occurrenceLine, task } from '../db/schema';
+import type { EngineModule, LineChange } from '../engine/modules';
 import {
+	hasDue,
 	isOf,
 	isSameLine,
 	mayChange,
@@ -29,7 +31,7 @@ export async function writeRun(
 	workedOut: WorkedOut,
 	rebase: boolean
 ): Promise<void> {
-	const { steps, stored, closing, dropped, result } = workedOut;
+	const { module, steps, stored, closing, lapsed, dropped, result } = workedOut;
 	await deleteLines(ctx, dropped);
 
 	const undated = new Set(result.undated.map((u) => u.stepId));
@@ -37,6 +39,7 @@ export async function writeRun(
 		const closedWith = closing.get(before.id);
 		if (closedWith) {
 			await writeLines(ctx, before.id, closedWith, before.lines, workedOut);
+			if (lapsed.has(before.id)) await skipRest(ctx, before.id, module);
 			await writeClosed(ctx, before);
 		}
 		if (!mayChange(before)) continue;
@@ -44,7 +47,7 @@ export async function writeRun(
 		if (out ? out.remove : !undated.has(before.stepId)) {
 			await ctx.db.delete(occurrence).where(eq(occurrence.id, before.id));
 			await deleteTask(ctx, before);
-		} else if (!out && !before.lines.some((l) => l.state === 'todo' && !l.leftOut)) {
+		} else if (!out && !hasDue(before, result)) {
 			// One whose step has lost its day keeps the one it had: it is the best that is known.
 			await deleteTask(ctx, before);
 		}
@@ -54,8 +57,8 @@ export async function writeRun(
 		const before = stored.find((o) => isOf(out, o));
 		// What is done or skipped stays as it was, and a deleted step starts nothing new.
 		if (out.remove || (before ? !mayChange(before) : step.removedAt)) continue;
-		const { id, lines } = await writeOccurrence(ctx, run, out, before, rebase, workedOut);
-		await writeTask(ctx, { id, before, out, step, lines }, workedOut);
+		const { id, subjects } = await writeOccurrence(ctx, run, out, before, rebase, workedOut);
+		await writeTask(ctx, { id, before, out, step, subjects }, workedOut);
 	}
 }
 
@@ -92,10 +95,31 @@ async function deleteLines(ctx: Ctx, lines: LineRow[]): Promise<void> {
 	);
 }
 
-/** The line as the rest of the run needs it: what it goes on, and whether it still has to be done. */
-type Standing = { subject: string; due: boolean };
+/** Stores a change to a line, and tells the module so that it can keep its own records in step. */
+export async function changeLine(
+	ctx: Ctx,
+	module: EngineModule | undefined,
+	line: LineRow,
+	kind: LineChange['kind'],
+	changes: Partial<LineRow>
+): Promise<void> {
+	await ctx.db.update(occurrenceLine).set(changes).where(eq(occurrenceLine.id, line.id));
+	Object.assign(line, changes);
+	const { id: lineId, itemId, subject, payload, doneOn: on, details } = line;
+	await module?.onLine(ctx, { kind, lineId, itemId, subject, payload, on, details });
+}
 
-/** Stores an open occurrence and its lines as they came out. */
+/** Skips what is still to do in an occurrence, as skipping its task would. */
+async function skipRest(ctx: Ctx, occurrenceId: string, module: EngineModule): Promise<void> {
+	const rest = await ctx.db
+		.select()
+		.from(occurrenceLine)
+		.where(and(eq(occurrenceLine.occurrenceId, occurrenceId), eq(occurrenceLine.state, 'todo')))
+		.orderBy(asc(occurrenceLine.position), asc(occurrenceLine.id));
+	for (const line of rest) await changeLine(ctx, module, line, 'skipped', { state: 'skipped' });
+}
+
+/** Stores an open occurrence and its lines as they came out. Gives what its lines go on. */
 async function writeOccurrence(
 	ctx: Ctx,
 	run: Run,
@@ -103,7 +127,7 @@ async function writeOccurrence(
 	before: StoredOccurrence | undefined,
 	rebase: boolean,
 	workedOut: WorkedOut
-): Promise<{ id: string; lines: Standing[] }> {
+): Promise<{ id: string; subjects: string[] }> {
 	const { stepId, number, expectedOn, dueStart, dueEnd } = out;
 	const dates = { expectedOn, dueStart, dueEnd };
 	const baselines = {
@@ -123,7 +147,7 @@ async function writeOccurrence(
 			basis: out.basis,
 			state: 'open'
 		});
-		return { id, lines: await writeLines(ctx, id, out.lines, [], workedOut) };
+		return { id, subjects: await writeLines(ctx, id, out.lines, [], workedOut) };
 	}
 
 	const next = rebase
@@ -135,20 +159,23 @@ async function writeOccurrence(
 	}
 	return {
 		id: before.id,
-		lines: await writeLines(ctx, before.id, out.lines, before.lines, workedOut)
+		subjects: await writeLines(ctx, before.id, out.lines, before.lines, workedOut)
 	};
 }
 
-/** Stores an occurrence's lines to do. Ones done or skipped are left as they are. */
+/**
+ * Stores an occurrence's lines to do, and gives what each of its lines goes on. Ones done or skipped
+ * are left as they are.
+ */
 async function writeLines(
 	ctx: Ctx,
 	occurrenceId: string,
 	outs: LineOut[],
 	before: LineRow[],
 	{ items }: WorkedOut
-): Promise<Standing[]> {
+): Promise<string[]> {
 	const settled = before.filter((l) => l.state !== 'todo');
-	const standing: Standing[] = settled.map(({ subject }) => ({ subject, due: false }));
+	const subjects = settled.map((l) => l.subject);
 
 	// Those keep their places, and the lines to do are numbered around them.
 	const taken = new Set(settled.map((l) => l.position));
@@ -168,16 +195,19 @@ async function writeLines(
 		} else if (differs(stored, next)) {
 			await ctx.db.update(occurrenceLine).set(next).where(eq(occurrenceLine.id, stored.id));
 		}
-		standing.push({ subject, due: !leftOut });
+		subjects.push(subject);
 	}
 	await deleteLines(
 		ctx,
 		before.filter((l) => l.state === 'todo' && !outs.some((out) => isSameLine(l, out)))
 	);
-	return standing;
+	return subjects;
 }
 
-/** Gives an open occurrence its task, or takes it away when nothing in it falls due. */
+/**
+ * Gives an open occurrence its task, or takes it away when nothing in it is due. One that was put
+ * where it is by hand keeps it all the same: what is left out, and could be kept, is reached from it.
+ */
 async function writeTask(
 	ctx: Ctx,
 	{
@@ -185,18 +215,19 @@ async function writeTask(
 		before,
 		out,
 		step,
-		lines
+		subjects
 	}: {
 		id: string;
 		before?: StoredOccurrence;
 		out: OccurrenceOut;
 		step: StepRow;
-		lines: Standing[];
+		subjects: string[];
 	},
 	{ module, areaIds }: WorkedOut
 ): Promise<void> {
 	const current = before?.task;
-	if (!lines.some((l) => l.due)) {
+	const pinned = out.basis.byHand;
+	if (!out.due && !pinned) {
 		if (current) await ctx.db.delete(task).where(eq(task.id, current.id));
 		return;
 	}
@@ -207,7 +238,7 @@ async function writeTask(
 		position: step.position,
 		title: titleOf(step)
 	};
-	const [subject, ...others] = new Set(lines.map((l) => l.subject));
+	const [subject, ...others] = new Set(subjects);
 	const says = {
 		title: module.stepTitle(ref),
 		sourceUrl: await module.stepSource(ctx, ref),
@@ -215,7 +246,7 @@ async function writeTask(
 	};
 	const window = { dueStart: out.dueStart, dueEnd: out.dueEnd };
 	if (current) {
-		const next = current.pinned ? says : { ...says, ...window };
+		const next = { ...says, ...window, pinned };
 		if (differs(current, next)) {
 			await ctx.db.update(task).set(next).where(eq(task.id, current.id));
 		}
@@ -229,8 +260,7 @@ async function writeTask(
 		notes: '',
 		status: 'todo',
 		origin: 'rule',
-		// Only a step that was moved by hand, and had nothing due for a while, comes back moved.
-		pinned: out.basis.byHand,
+		pinned,
 		createdAt: ctx.now
 	});
 	await ctx.db.update(occurrence).set({ taskId }).where(eq(occurrence.id, id));
