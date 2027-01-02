@@ -6,13 +6,17 @@ import { completion, taskFilter, taskInput, taskPatch, taskWindow } from '../../
 import { dueWindow, type Anchor } from '../../tasks/anchor';
 import { AppError, type Ctx } from '../context';
 import { event, task } from '../db/schema';
+import { modules } from '../engine/modules';
 import { checkInput } from '../forms';
 import { checkAreaInUse } from './areas';
 import type { LogEntry } from './log';
-import { attachOccurrences, type TaskOccurrence } from './occurrence-read';
+import { closeFromTask, reopenFromTask } from './lines';
+import { attachOccurrences, occurrenceOfTask, type TaskOccurrence } from './occurrence-read';
+import { holdRuns, layOutRun } from './runs';
 import {
 	changeTaskRow,
 	closeTaskRow,
+	dayDone,
 	reopenTaskRow,
 	taskNotFound,
 	type TaskRow
@@ -114,6 +118,15 @@ async function holdTask(ctx: Ctx, id: string): Promise<TaskRow> {
 	return row;
 }
 
+/**
+ * A step's task once its run has been laid out. That can take the task away, when nothing in the
+ * step is due any more: it is then given as it last was.
+ */
+async function afterLayout(ctx: Ctx, last: Task): Promise<Task> {
+	const [row] = await ctx.db.select().from(task).where(eq(task.id, last.id));
+	return row ? wholeTask(ctx, row) : { ...last, occurrence: null };
+}
+
 async function changeTask(ctx: Ctx, id: string, changes: Partial<TaskRow>): Promise<Task> {
 	return wholeTask(ctx, await changeTaskRow(ctx, id, changes));
 }
@@ -151,7 +164,10 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<Task> {
 	});
 }
 
-/** Changes what a task says and where it is. Its dates change through `rescheduleTask`. */
+/**
+ * Changes what a task says and where it is. Its dates change through `rescheduleTask`. The title and
+ * area of a step's task come from its program, so there only the notes can change.
+ */
 export async function updateTask(
 	ctx: Ctx,
 	id: string,
@@ -164,6 +180,12 @@ export async function updateTask(
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
 		const current = await holdTask(inTx, id);
+		// A form sends every field, so one that is as it was is no change.
+		const { title = current.title, areaId = current.areaId } = changes;
+		const isRenamedOrMoved = title !== current.title || areaId !== current.areaId;
+		if (isRenamedOrMoved && (await occurrenceOfTask(inTx, id))) {
+			throw new AppError('conflict', 'This comes from a program. Change it there.');
+		}
 		// A task keeps an area that has since been archived, so only a new one is checked.
 		if (changes.areaId != null && changes.areaId !== current.areaId) {
 			await checkAreaInUse(inTx, changes.areaId, 'areaId');
@@ -174,7 +196,7 @@ export async function updateTask(
 
 /**
  * Moves a task that is still to do by hand. From then on it stays where it was put, whatever its
- * event does.
+ * event does. The steps that follow a step's task count from there.
  */
 export async function rescheduleTask(
 	ctx: Ctx,
@@ -184,15 +206,22 @@ export async function rescheduleTask(
 	const window = checkInput(taskWindow, w);
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
+		checkTaskId(id);
+		const step = await occurrenceOfTask(inTx, id);
+		// The runs before the task, the order a layout takes them in.
+		if (step) await holdRuns(inTx);
 		const current = await holdTask(inTx, id);
 		if (current.status !== 'todo') {
 			throw new AppError('conflict', `That task is already ${current.status}.`);
 		}
-		return changeTask(inTx, id, { ...window, pinned: true });
+		const moved = await changeTask(inTx, id, { ...window, pinned: true });
+		if (!step) return moved;
+		await layOutRun(inTx, step.runId);
+		return afterLayout(inTx, moved);
 	});
 }
 
-/** Marks a task that is still to do as done or skipped, and logs it. */
+/** Marks a task that is still to do as done or skipped, with the lines of its step, and logs it. */
 async function closeTask(
 	ctx: Ctx,
 	id: string,
@@ -202,6 +231,10 @@ async function closeTask(
 ): Promise<Task> {
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
+		checkTaskId(id);
+		if (await closeFromTask(inTx, id, action, occurredOn, modules, details)) {
+			return getTask(inTx, id);
+		}
 		const current = await holdTask(inTx, id);
 		if (current.status !== 'todo') {
 			throw new AppError('conflict', `That task is already ${current.status}.`);
@@ -217,12 +250,7 @@ export async function completeTask(
 	opts: { on?: PlainDate; details?: Record<string, unknown> } = {}
 ): Promise<Task> {
 	const { on, details } = checkInput(completion, opts);
-	const today = await yardToday(ctx);
-	if (on !== undefined && on > today) {
-		const message = "A task can't be done on a day that hasn't come.";
-		throw new AppError('invalid', message, { on: message });
-	}
-	return closeTask(ctx, id, 'done', on ?? today, details);
+	return closeTask(ctx, id, 'done', await dayDone(ctx, on), details);
 }
 
 export async function skipTask(ctx: Ctx, id: string): Promise<Task> {
@@ -231,13 +259,18 @@ export async function skipTask(ctx: Ctx, id: string): Promise<Task> {
 
 /**
  * Puts a done or skipped task back to do. One that follows an event, and was not moved by hand,
- * takes the event's dates as they are now: it did not move while it was closed.
+ * takes the event's dates as they are now: it did not move while it was closed. A step's task takes
+ * every line with it.
  */
 export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 	return ctx.db.transaction(async (tx) => {
 		const inTx = { ...ctx, db: tx };
 		// The event before the task, the order a change to the event takes them in.
-		const { anchor } = await getTask(inTx, id);
+		const before = await getTask(inTx, id);
+		if (await reopenFromTask(inTx, id)) {
+			return afterLayout(inTx, { ...before, status: 'todo', completedOn: null });
+		}
+		const { anchor } = before;
 		// An event deleted since the task was read leaves it unanchored, on the dates it has.
 		const followed = anchor && (await findHeldEvent(inTx, anchor.eventId));
 		const current = await holdTask(inTx, id);
@@ -249,9 +282,12 @@ export async function reopenTask(ctx: Ctx, id: string): Promise<Task> {
 	});
 }
 
-/** Removes a task. What the log says about it stays. */
+/** Removes a task. What the log says about it stays. A step's would only be made again. */
 export async function deleteTask(ctx: Ctx, id: string): Promise<void> {
 	checkTaskId(id);
+	if (await occurrenceOfTask(ctx, id)) {
+		throw new AppError('conflict', 'This comes from a program. Skip it, or change the program.');
+	}
 	const [row] = await ctx.db.delete(task).where(eq(task.id, id)).returning({ id: task.id });
 	if (!row) throw taskNotFound();
 }

@@ -15,6 +15,7 @@ import {
 	type WorkedOut
 } from './run-inputs';
 import type { Run } from './run-order';
+import type { LogEntry } from './log';
 import { closeTaskRow } from './task-rows';
 
 /**
@@ -53,14 +54,23 @@ export async function writeRun(
 	}
 }
 
-/** Stores that an occurrence has closed, and closes its task unless someone has already. */
-async function writeClosed(ctx: Ctx, closed: StoredOccurrence): Promise<void> {
+/**
+ * Stores that an occurrence has closed, and closes its task unless someone has already. `details` go
+ * on the task's log entry.
+ */
+export async function writeClosed(
+	ctx: Ctx,
+	closed: StoredOccurrence,
+	details?: LogEntry['details']
+): Promise<void> {
 	const { id, state, closedOn, expectedOn, dueStart, dueEnd, task } = closed;
 	await ctx.db
 		.update(occurrence)
 		.set({ state, closedOn, expectedOn, dueStart, dueEnd })
 		.where(eq(occurrence.id, id));
-	if (state !== 'open' && task?.status === 'todo') await closeTaskRow(ctx, task, state, closedOn!);
+	if (state !== 'open' && task?.status === 'todo') {
+		await closeTaskRow(ctx, task, state, closedOn!, details);
+	}
 }
 
 async function deleteTask(ctx: Ctx, { taskId }: StoredOccurrence): Promise<void> {
@@ -137,11 +147,16 @@ async function writeLines(
 		a.itemId === b.itemId && a.subject === b.subject;
 	const standing: Standing[] = settled.map(({ subject }) => ({ subject, due: false }));
 
-	for (const [index, out] of outs.entries()) {
+	// A layout says nothing of a skipped line, which keeps its place among the others.
+	const skippedAt = new Set(before.filter((l) => l.state === 'skipped').map((l) => l.position));
+	let position = 0;
+	for (const out of outs) {
+		do position++;
+		while (skippedAt.has(position));
 		if (settled.some((l) => isSame(l, out))) continue;
 		const { itemId, subject, leftOut, findings } = out;
 		const { payload } = items.find((item) => item.id === itemId)!;
-		const next = { position: index + 1, payload, leftOut, findings };
+		const next = { position, payload, leftOut, findings };
 		const stored = before.find((l) => isSame(l, out));
 		if (!stored) {
 			await ctx.db

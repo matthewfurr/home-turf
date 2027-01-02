@@ -1,5 +1,5 @@
 /** Gathers what a run is laid out from, and works it out. It may hold rows, but writes none. */
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { PlainDate } from '../../dates';
 import { layOut } from '../../engine/layout';
 import type {
@@ -74,7 +74,7 @@ export async function workOut(
 ): Promise<WorkedOut> {
 	const today = await yardToday(ctx);
 	if (toWrite) await holdTasks(ctx, run.id);
-	const stored = await storedOccurrences(ctx, run.id);
+	const stored = await storedOccurrences(ctx, eq(occurrence.runId, run.id));
 	const { steps, items } = await stepsAndItems(ctx, run.programId);
 	const removed = removedItems(steps, items);
 	const dropped = stored
@@ -212,7 +212,7 @@ function isFinished(stored: StoredOccurrence, result: LayoutResult): boolean {
 }
 
 /** Closes an occurrence: done on the day of its last line done, or skipped today if none was. */
-function close(stored: StoredOccurrence, today: PlainDate): void {
+export function close(stored: StoredOccurrence, today: PlainDate): void {
 	const done = stored.lines.filter((l) => l.state === 'done');
 	const lastDone = done.reduce<PlainDate | null>(
 		(last, { doneOn }) => (doneOn && (!last || doneOn > last) ? doneOn : last),
@@ -253,12 +253,13 @@ function belongs(step: StepRow, run: Run, stored: StoredOccurrence[], today: Pla
 	return run.season >= Number(today.slice(0, 4)) || own.length > 0;
 }
 
-async function storedOccurrences(ctx: Ctx, runId: string): Promise<StoredOccurrence[]> {
+/** Occurrences as they stand, each with its task and its lines. */
+export async function storedOccurrences(ctx: Ctx, where: SQL): Promise<StoredOccurrence[]> {
 	const rows = await ctx.db
 		.select({ occurrence, task })
 		.from(occurrence)
 		.leftJoin(task, eq(task.id, occurrence.taskId))
-		.where(eq(occurrence.runId, runId))
+		.where(where)
 		.orderBy(asc(occurrence.number), asc(occurrence.id));
 	const lines = await ctx.db
 		.select()

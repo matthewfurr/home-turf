@@ -1,0 +1,535 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Rule, Trigger } from '../../engine/types';
+import {
+	event,
+	logEntry,
+	occurrence,
+	occurrenceLine,
+	program,
+	programItem,
+	programRun,
+	programStep,
+	rainReading,
+	task
+} from '../db/schema';
+import { modules, type LineChange, type ModuleRegistry } from '../engine/modules';
+import { setupTestDb } from '../testing/db';
+import { testModule } from '../testing/engine-module';
+import { ensureYardEvents } from './events';
+import { correctLine, markDone, markSkipped, putBack } from './lines';
+import { listLog } from './log';
+import { addItem, addStep, createProgram, updateItem } from './programs';
+import { storeRain } from './rain';
+import { layOutAll, readRun } from './runs';
+import {
+	completeTask,
+	createTask,
+	deleteTask,
+	getTask,
+	reopenTask,
+	rescheduleTask,
+	skipTask,
+	updateTask
+} from './tasks';
+import { saveYard } from './yard';
+
+let t: Awaited<ReturnType<typeof setupTestDb>>;
+let registry: ModuleRegistry;
+let changes: LineChange[];
+let p: { id: string };
+let stepId: string;
+let itemA: string;
+let itemB: string;
+let occurrenceId: string;
+let taskId: string;
+let aOnA: string;
+let aOnB: string;
+let bOnA: string;
+
+beforeAll(async () => {
+	t = await setupTestDb();
+	await saveYard(t.ctx(), {
+		name: 'Home',
+		placeName: 'Columbia, South Carolina',
+		latitude: 34.0,
+		longitude: -81.03,
+		timeZone: 'America/New_York',
+		hardinessZone: '8b',
+		lastSpringFrost: '03-20',
+		firstFallFrost: '11-10'
+	});
+});
+beforeEach(async () => {
+	await t.db.delete(logEntry);
+	await t.db.delete(occurrence);
+	await t.db.delete(task);
+	await t.db.delete(programRun);
+	await t.db.delete(programItem);
+	await t.db.delete(programStep);
+	await t.db.delete(program);
+	await t.db.delete(rainReading);
+	await t.db.delete(event);
+	await ensureYardEvents(t.ctx(), 2027);
+	await ensureYardEvents(t.ctx(), 2028);
+	use();
+
+	p = await createProgram(t.ctx(), { module: 'test', name: 'Lawn' });
+	const step = await addStep(t.ctx(), p.id, { trigger: on('03-14') });
+	stepId = step.id;
+	itemA = (await newItem(stepId, 'a', ['A', 'B'], 2)).id;
+	itemB = (await newItem(stepId, 'b', ['A'], 0, ['late'])).id;
+	const next = await addStep(t.ctx(), p.id, {
+		trigger: { kind: 'after', stepId, minDays: 28, maxDays: 42 }
+	});
+	await newItem(next.id, 'c', ['A']);
+
+	const first = await theStep();
+	occurrenceId = first.id;
+	taskId = first.taskId!;
+	[aOnA, aOnB, bOnA] = first.lines.map((line) => line.id);
+});
+afterAll(async () => {
+	delete modules.test;
+	await t?.drop();
+});
+
+/** Registers the test module afresh, since a task has no registry to pass on. */
+function use(...rules: Rule[]) {
+	({ registry, changes } = testModule({ rules }));
+	modules.test = registry.test;
+}
+
+const on = (day: string): Trigger => ({ kind: 'date', on: day, windowDays: 14 });
+const newItem = (step: string, label: string, subjects: string[], n = 0, tags: string[] = []) =>
+	addItem(t.ctx(), step, {
+		payload: { label, subjects, tags, adds: n ? [{ measure: 'n', amount: n }] : [] }
+	});
+
+const rule = { key: 'r', reason: 'Not now.', sourceUrl: 'https://example.com/rule' };
+/** Leaves item b out: it belongs in the summer. */
+const summerOnly: Rule = {
+	...rule,
+	kind: 'window',
+	tag: 'late',
+	subject: 'A',
+	from: '06-01',
+	to: '08-31'
+};
+async function leaveOutB() {
+	use(summerOnly);
+	await layOutAll(t.ctx());
+}
+
+const thisYear = () => readRun(t.ctx(), p.id, 2027);
+const theStep = async () => (await thisYear()).occurrences[0];
+const nextExpected = async () => (await thisYear()).occurrences[1].expectedOn;
+const states = async () => (await theStep()).lines.map((line) => line.state);
+const logged = async () => (await listLog(t.ctx(), { taskId })).map((entry) => entry.action);
+const told = () => changes.map((c) => [c.kind, c.lineId]);
+const row = async (id: string) =>
+	(await t.db.select().from(occurrenceLine).where(eq(occurrenceLine.id, id)))[0];
+const conflict = (message: string) => ({ code: 'conflict', message });
+
+describe('doing lines', () => {
+	it('does one line, then the rest, and closes the task on the day of the last', async () => {
+		await markDone(t.ctx(), { lineId: aOnA }, { on: '2027-03-10' }, registry);
+		expect((await getTask(t.ctx(), taskId)).occurrence).toMatchObject({
+			linesDone: 1,
+			linesTotal: 3
+		});
+		await markDone(t.ctx(), { occurrenceId, itemId: itemA }, { on: '2027-03-12' }, registry);
+		await markDone(t.ctx(), { lineId: bOnA }, { on: '2027-03-11' }, registry);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+			status: 'done',
+			completedOn: '2027-03-12'
+		});
+		expect(changes.map((c) => [c.kind, c.subject])).toEqual([
+			['done', 'A'],
+			['done', 'B'],
+			['done', 'A']
+		]);
+		expect(await theStep()).toMatchObject({ state: 'done', closedOn: '2027-03-12' });
+		expect(await listLog(t.ctx(), { taskId })).toMatchObject([
+			{ action: 'done', occurredOn: '2027-03-12' }
+		]);
+		expect(await nextExpected()).toBe('2027-04-09');
+	});
+
+	it('does every line when the task is done from This Week, and logs it once', async () => {
+		const done = await completeTask(t.ctx(), taskId, { details: { note: 'Windy' } });
+		expect(done).toMatchObject({
+			status: 'done',
+			completedOn: '2027-03-15',
+			occurrence: { linesDone: 3, linesTotal: 3 }
+		});
+		expect(changes).toHaveLength(3);
+		expect(await listLog(t.ctx(), { taskId })).toMatchObject([
+			{ action: 'done', details: { note: 'Windy' } }
+		]);
+		// What was said of the whole task is not said of each line.
+		expect(changes.map((c) => c.details)).toEqual([{}, {}, {}]);
+		expect((await theStep()).lines.map((line) => line.details)).toEqual([{}, {}, {}]);
+	});
+
+	it('leaves a left-out line alone when the task is done', async () => {
+		await leaveOutB();
+		await completeTask(t.ctx(), taskId);
+		expect(await states()).toEqual(['done', 'done', 'todo']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'done' });
+		expect(told()).toEqual([
+			['done', aOnA],
+			['done', aOnB]
+		]);
+		await layOutAll(t.ctx());
+		expect(await theStep()).toMatchObject({ state: 'done', lines: [{}, {}, { leftOut: true }] });
+	});
+
+	it('closes the step once only left-out lines are still to do', async () => {
+		await leaveOutB();
+		await markDone(t.ctx(), { lineId: aOnB }, { on: '2027-03-12' }, registry);
+		expect((await theStep()).state).toBe('open');
+		await markDone(t.ctx(), { lineId: aOnA }, { on: '2027-03-11' }, registry);
+		expect(await theStep()).toMatchObject({ state: 'done', closedOn: '2027-03-12' });
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ completedOn: '2027-03-12' });
+		expect(await logged()).toEqual(['done']);
+	});
+
+	it('refuses to do a left-out line until it is kept, but skips it', async () => {
+		await leaveOutB();
+		const refusal = conflict('That is left out. Keep it first.');
+		await expect(markDone(t.ctx(), { lineId: bOnA }, {}, registry)).rejects.toMatchObject(refusal);
+		await expect(
+			markDone(t.ctx(), { occurrenceId, itemId: itemB }, {}, registry)
+		).rejects.toMatchObject(refusal);
+		expect(changes).toEqual([]);
+		await markSkipped(t.ctx(), { lineId: bOnA }, registry);
+		expect(await states()).toEqual(['todo', 'todo', 'skipped']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+	});
+
+	it('calls the step done if anything was done, and skipped if nothing was', async () => {
+		await markDone(t.ctx(), { lineId: bOnA }, { on: '2027-03-10' }, registry);
+		await markSkipped(t.ctx(), { occurrenceId, itemId: itemA }, registry);
+		expect(await theStep()).toMatchObject({ state: 'done', closedOn: '2027-03-10' });
+		expect(await logged()).toEqual(['done']);
+
+		await reopenTask(t.ctx(), taskId);
+		expect(await skipTask(t.ctx(), taskId)).toMatchObject({ status: 'skipped', completedOn: null });
+		expect(await theStep()).toMatchObject({ state: 'skipped', closedOn: '2027-03-15' });
+		expect(changes.slice(-3).map((c) => [c.kind, c.on])).toEqual(
+			Array.from({ length: 3 }, () => ['skipped', null])
+		);
+		expect(await logged()).toEqual(['done', 'reopened', 'skipped']);
+	});
+
+	it('keeps the lines in their order when one is skipped', async () => {
+		await markSkipped(t.ctx(), { lineId: aOnA }, registry);
+		const positions = [aOnA, aOnB, bOnA].map(async (id) => (await row(id)).position);
+		expect(await Promise.all(positions)).toEqual([1, 2, 3]);
+	});
+
+	it('refuses a day that has not come', async () => {
+		const refusal = {
+			code: 'invalid',
+			fields: { on: "A task can't be done on a day that hasn't come." }
+		};
+		const late = { on: '2027-03-16' };
+		await expect(markDone(t.ctx(), { lineId: aOnA }, late, registry)).rejects.toMatchObject(
+			refusal
+		);
+		await expect(completeTask(t.ctx(), taskId, late)).rejects.toMatchObject(refusal);
+		await markDone(t.ctx(), { lineId: aOnA }, {}, registry);
+		await expect(correctLine(t.ctx(), aOnA, late, registry)).rejects.toMatchObject(refusal);
+	});
+
+	it('refuses what changes nothing, and what is not there', async () => {
+		await markDone(t.ctx(), { lineId: aOnA }, {}, registry);
+		await expect(markDone(t.ctx(), { lineId: aOnA }, {}, registry)).rejects.toMatchObject(
+			conflict('That is already done.')
+		);
+		await expect(markSkipped(t.ctx(), { lineId: aOnA }, registry)).rejects.toMatchObject(
+			conflict('That is already done.')
+		);
+		await expect(putBack(t.ctx(), { lineId: aOnB }, registry)).rejects.toMatchObject(
+			conflict('That is still to do.')
+		);
+		await expect(correctLine(t.ctx(), aOnB, { on: '2027-03-01' }, registry)).rejects.toMatchObject({
+			code: 'conflict'
+		});
+		await expect(correctLine(t.ctx(), aOnA, {}, registry)).rejects.toMatchObject({
+			code: 'invalid'
+		});
+		for (const target of [
+			{ lineId: 'nope' },
+			{ lineId: '\0' },
+			{ occurrenceId: 'nope', itemId: itemA },
+			{ occurrenceId, itemId: 'nope' }
+		]) {
+			await expect(markDone(t.ctx(), target, {}, registry)).rejects.toMatchObject({
+				code: 'not_found'
+			});
+		}
+		expect(changes).toHaveLength(1);
+	});
+
+	it('refuses to close a task twice, and tells the module nothing', async () => {
+		await completeTask(t.ctx(), taskId);
+		changes.length = 0;
+		const done = conflict('That task is already done.');
+		await expect(completeTask(t.ctx(), taskId)).rejects.toMatchObject(done);
+		await expect(skipTask(t.ctx(), taskId)).rejects.toMatchObject(done);
+		await reopenTask(t.ctx(), taskId);
+		await skipTask(t.ctx(), taskId);
+		changes.length = 0;
+		await expect(completeTask(t.ctx(), taskId)).rejects.toMatchObject(
+			conflict('That task is already skipped.')
+		);
+		expect(changes).toEqual([]);
+		expect(await logged()).toEqual(['done', 'reopened', 'skipped']);
+	});
+});
+
+describe('putting back', () => {
+	it('puts one line back and reopens the task', async () => {
+		await markDone(t.ctx(), { lineId: aOnA }, { details: { pounds: 4 } }, registry);
+		await completeTask(t.ctx(), taskId);
+		await putBack(t.ctx(), { lineId: aOnA }, registry);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo', completedOn: null });
+		expect(await theStep()).toMatchObject({
+			state: 'open',
+			closedOn: null,
+			lines: [{ state: 'todo', doneOn: null, details: { pounds: 4 } }, {}, {}]
+		});
+		expect(await logged()).toEqual(['done', 'reopened']);
+		expect(changes.at(-1)).toMatchObject({ kind: 'reopened', lineId: aOnA, on: null });
+
+		// Done again, it starts from what was recorded.
+		await markDone(t.ctx(), { lineId: aOnA }, {}, registry);
+		expect(changes.at(-1)).toMatchObject({ kind: 'done', details: { pounds: 4 } });
+	});
+
+	it('puts every line back when the task is put back', async () => {
+		await markSkipped(t.ctx(), { lineId: aOnA }, registry);
+		await completeTask(t.ctx(), taskId);
+		changes.length = 0;
+		// Its dates changed while it was closed, so it comes back on the new ones.
+		await t.db
+			.update(programStep)
+			.set({ trigger: on('03-20') })
+			.where(eq(programStep.id, stepId));
+		expect(await reopenTask(t.ctx(), taskId)).toMatchObject({
+			status: 'todo',
+			completedOn: null,
+			dueStart: '2027-03-20',
+			dueEnd: '2027-04-02',
+			occurrence: { linesDone: 0, linesTotal: 3 }
+		});
+		expect(await states()).toEqual(['todo', 'todo', 'todo']);
+		expect(told()).toEqual([
+			['reopened', aOnA],
+			['reopened', aOnB],
+			['reopened', bOnA]
+		]);
+		expect(await logged()).toEqual(['done', 'reopened']);
+		await expect(reopenTask(t.ctx(), taskId)).rejects.toMatchObject(
+			conflict('That task is still to do.')
+		);
+	});
+
+	it('gives the task as it was when its step is no longer called for', async () => {
+		await storeRain(
+			t.ctx(),
+			Array.from({ length: 21 }, (_, i) => ({
+				date: new Date(Date.UTC(2027, 1, 22 + i)).toISOString().slice(0, 10),
+				totalMm: 0
+			}))
+		);
+		const step = await addStep(t.ctx(), p.id, {
+			trigger: {
+				kind: 'whenever',
+				measure: 'rain',
+				lookbackDays: 21,
+				aggregate: 'sum',
+				below: 2.5,
+				windowDays: 5,
+				restDays: 7
+			}
+		});
+		await newItem(step.id, 'water', ['B']);
+		const raised = (await thisYear()).occurrences.find((o) => o.stepId === step.id)!;
+		await completeTask(t.ctx(), raised.taskId!);
+		await storeRain(t.ctx(), [{ date: '2027-03-14', totalMm: 10 }]);
+		expect(await reopenTask(t.ctx(), raised.taskId!)).toMatchObject({
+			id: raised.taskId,
+			status: 'todo',
+			occurrence: null
+		});
+		await expect(getTask(t.ctx(), raised.taskId!)).rejects.toMatchObject({ code: 'not_found' });
+	});
+});
+
+describe('correcting', () => {
+	it('corrects a done line without touching the log, and moves the steps that count from it', async () => {
+		await completeTask(t.ctx(), taskId, { on: '2027-02-20' });
+		expect(await nextExpected()).toBe('2027-03-20');
+		const log = await listLog(t.ctx());
+		await correctLine(t.ctx(), aOnA, { on: '2027-03-01' }, registry);
+		expect(changes.at(-1)).toMatchObject({ kind: 'corrected', lineId: aOnA, on: '2027-03-01' });
+		expect(await listLog(t.ctx())).toEqual(log);
+		expect(await theStep()).toMatchObject({ state: 'done', closedOn: '2027-03-01' });
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({
+			status: 'done',
+			completedOn: '2027-03-01'
+		});
+		expect(await nextExpected()).toBe('2027-03-29');
+	});
+
+	it('fixes what a line counts for on the day it is done', async () => {
+		// As a module does whose figures rest on what was recorded.
+		const limit: Rule = { ...rule, kind: 'limit', measure: 'n', subject: 'A', max: 10 };
+		use(limit);
+		const { registry: plain } = testModule();
+		registry.test.describe = async (ctx, payload, programId, details) => {
+			const facts = await plain.test.describe(ctx, payload, programId);
+			const amount = details?.pounds;
+			if (typeof amount !== 'number') return facts;
+			return { ...facts, contributions: facts.contributions.map((c) => ({ ...c, amount })) };
+		};
+		const applied = async () => (await thisYear()).totals[0].applied;
+
+		await markDone(t.ctx(), { lineId: aOnA }, { details: { pounds: 3 } }, registry);
+		expect((await row(aOnA)).facts).toMatchObject({
+			label: 'a',
+			contributions: [{ subject: 'A', amount: 3 }, { subject: 'B' }]
+		});
+		await updateItem(t.ctx(), itemA, {
+			payload: { label: 'a', subjects: ['A', 'B'], adds: [{ measure: 'n', amount: 9 }] }
+		});
+		expect(await applied()).toBe(3);
+
+		await correctLine(t.ctx(), aOnA, { details: { pounds: 4 } }, registry);
+		expect(await row(aOnA)).toMatchObject({
+			doneOn: '2027-03-15',
+			details: { pounds: 4 },
+			facts: { contributions: [{ amount: 4 }, {}] }
+		});
+		expect(await applied()).toBe(4);
+
+		await putBack(t.ctx(), { lineId: aOnA }, registry);
+		expect(await row(aOnA)).toMatchObject({ doneOn: null, details: { pounds: 4 }, facts: null });
+		expect(await applied()).toBe(0);
+	});
+});
+
+describe("a step's task", () => {
+	it('refuses to be retitled, moved or deleted, and lets its notes change', async () => {
+		const refusal = conflict('This comes from a program. Change it there.');
+		await expect(updateTask(t.ctx(), taskId, { title: 'Mine' })).rejects.toMatchObject(refusal);
+		await expect(updateTask(t.ctx(), taskId, { areaId: 'other' })).rejects.toMatchObject(refusal);
+		await expect(deleteTask(t.ctx(), taskId)).rejects.toMatchObject(
+			conflict('This comes from a program. Skip it, or change the program.')
+		);
+		// The task form sends the title and area along with the notes.
+		const { title, areaId } = await getTask(t.ctx(), taskId);
+		const changed = await updateTask(t.ctx(), taskId, { title, areaId, notes: 'Gate code 12' });
+		expect(changed).toMatchObject({ title, notes: 'Gate code 12' });
+	});
+
+	it('leaves other tasks as they were', async () => {
+		const own = await createTask(t.ctx(), {
+			title: 'Mow',
+			dueStart: '2027-03-15',
+			dueEnd: '2027-03-15'
+		});
+		await completeTask(t.ctx(), own.id);
+		await reopenTask(t.ctx(), own.id);
+		await deleteTask(t.ctx(), own.id);
+		expect(changes).toEqual([]);
+	});
+
+	it('counts the later steps from where a task was moved by hand', async () => {
+		expect(await nextExpected()).toBe('2027-04-12');
+		const window = { dueStart: '2027-04-01', dueEnd: '2027-04-03' };
+		expect(await rescheduleTask(t.ctx(), taskId, window)).toMatchObject({
+			...window,
+			pinned: true,
+			occurrence: { id: occurrenceId }
+		});
+		expect(await nextExpected()).toBe('2027-04-29');
+	});
+
+	it('stays where it was put by hand when it is done and put back', async () => {
+		const window = { dueStart: '2027-04-01', dueEnd: '2027-04-03' };
+		await rescheduleTask(t.ctx(), taskId, window);
+		await completeTask(t.ctx(), taskId);
+		expect(await reopenTask(t.ctx(), taskId)).toMatchObject({ ...window, pinned: true });
+	});
+});
+
+describe('what goes wrong', () => {
+	it('rolls everything back when the module fails', async () => {
+		const failing = testModule({ failOn: 'done' });
+		const message = 'The test module fails on "done".';
+		await expect(markDone(t.ctx(), { lineId: aOnA }, {}, failing.registry)).rejects.toThrow(
+			message
+		);
+		expect(
+			(await readRun(t.ctx(), p.id, 2027, failing.registry)).occurrences[0].lines[0].state
+		).toBe('todo');
+
+		modules.test = failing.registry.test;
+		await expect(completeTask(t.ctx(), taskId)).rejects.toThrow(message);
+		expect(await states()).toEqual(['todo', 'todo', 'todo']);
+		expect(await getTask(t.ctx(), taskId)).toMatchObject({ status: 'todo' });
+		expect(await logged()).toEqual([]);
+	});
+
+	it('lets only one of two at once through', async () => {
+		const results = await Promise.allSettled([
+			completeTask(t.ctx(), taskId),
+			markDone(t.ctx(), { lineId: aOnA }, {}, registry)
+		]);
+		expect(changes.filter((c) => c.lineId === aOnA)).toHaveLength(1);
+		const refused = results.filter((r) => r.status === 'rejected');
+		expect(refused.length).toBeLessThanOrEqual(1);
+		for (const { reason } of refused) expect(reason).toMatchObject({ code: 'conflict' });
+		expect(await states()).toEqual(['done', 'done', 'done']);
+		expect(await logged()).toEqual(['done']);
+	});
+
+	it('lets the same task be done only once by two at once', async () => {
+		const results = await Promise.allSettled([
+			completeTask(t.ctx(), taskId),
+			completeTask(t.ctx(), taskId)
+		]);
+		expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect(changes).toHaveLength(3);
+		expect(await logged()).toEqual(['done']);
+	});
+
+	it('takes changes to two steps of a program at once', async () => {
+		const second = (await thisYear()).occurrences[1];
+		await Promise.all([
+			markDone(t.ctx(), { occurrenceId, itemId: itemA }, { on: '2027-03-10' }, registry),
+			markDone(t.ctx(), { lineId: second.lines[0].id }, { on: '2027-03-12' }, registry),
+			markSkipped(t.ctx(), { lineId: bOnA }, registry),
+			rescheduleTask(t.ctx(), (await readRun(t.ctx(), p.id, 2028)).occurrences[0].taskId!, {
+				dueStart: '2028-05-01',
+				dueEnd: '2028-05-02'
+			})
+		]);
+		const run = await thisYear();
+		expect(run.occurrences).toMatchObject([
+			{ state: 'done', closedOn: '2027-03-10' },
+			{ state: 'done', closedOn: '2027-03-12' }
+		]);
+		for (const { taskId: id, closedOn } of run.occurrences) {
+			expect(await getTask(t.ctx(), id!)).toMatchObject({ status: 'done', completedOn: closedOn });
+		}
+		expect((await readRun(t.ctx(), p.id, 2028)).occurrences[1].expectedOn).toBe('2028-05-29');
+		// Nothing was left for a later layout to put right.
+		await layOutAll(t.ctx());
+		expect(await thisYear()).toEqual(run);
+	});
+});

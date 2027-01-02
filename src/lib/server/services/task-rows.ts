@@ -12,6 +12,16 @@ export function taskNotFound(): AppError {
 	return new AppError('not_found', 'There is no such task.');
 }
 
+/** The day something is done: today where the yard is, unless an earlier one is given. */
+export async function dayDone(ctx: Ctx, on?: PlainDate): Promise<PlainDate> {
+	const today = await yardToday(ctx);
+	if (on !== undefined && on > today) {
+		const message = "A task can't be done on a day that hasn't come.";
+		throw new AppError('invalid', message, { on: message });
+	}
+	return on ?? today;
+}
+
 export async function changeTaskRow(
 	ctx: Ctx,
 	id: string,
