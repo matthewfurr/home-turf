@@ -454,7 +454,14 @@ describe('laying a run out', () => {
 			basis: { movedDays: 5 }
 		});
 
+		// New notes move no date, so what the step has moved is still told.
 		await updateStep(t.ctx(), step.id, { notes: 'Go slowly.' });
+		expect(await first()).toMatchObject({
+			baselineExpectedOn: '2027-03-20',
+			basis: { movedDays: 5 }
+		});
+
+		await addStep(t.ctx(), p.id, { trigger: on('05-01') });
 		const rebased = await first();
 		expect(rebased).toMatchObject({
 			baselineExpectedOn: '2027-03-25',

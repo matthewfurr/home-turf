@@ -1,9 +1,10 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Trigger } from '../../engine/types';
 import {
 	area,
 	occurrence,
+	occurrenceLine,
 	program,
 	programItem,
 	programRun,
@@ -16,6 +17,7 @@ import { archiveArea, createArea } from './areas';
 import {
 	addItem,
 	addStep,
+	afterProgramChanged,
 	createProgram,
 	deleteItem,
 	deleteStep,
@@ -24,6 +26,7 @@ import {
 	updateItem,
 	updateStep
 } from './programs';
+import { layOutProgram, readRun } from './runs';
 
 let t: Awaited<ReturnType<typeof setupTestDb>>;
 const { registry } = testModule();
@@ -458,5 +461,147 @@ describe('items', () => {
 		await expect(
 			updateStep(t.ctx(), b.id, { trigger: after(a.id, counted.id) }, registry)
 		).rejects.toMatchObject({ code: 'invalid' });
+	});
+});
+
+describe('how far a step has moved', () => {
+	/** A second step that follows an item of the first, which was done two weeks early. */
+	async function movedStep() {
+		const p = await lawn();
+		const first = await step(p.id, 'First', date('04-01'));
+		const named = await item(first.id, 'named');
+		const unnamed = await item(first.id, 'unnamed');
+		const second = await step(p.id, 'Second', after(first.id, named.id));
+		const own = await item(second.id, 'own');
+		await t.db
+			.update(occurrenceLine)
+			.set({ state: 'done', doneOn: '2027-03-15' })
+			.where(inArray(occurrenceLine.itemId, [named.id, unnamed.id]));
+		await layOutProgram(t.ctx(), p.id, {}, registry);
+		expect(await movedDays(p.id, second.id)).not.toBe(0);
+		return { p, first, named, unnamed, second, own };
+	}
+
+	async function movedDays(programId: string, stepId: string) {
+		const run = await readRun(t.ctx(), programId, 2027, registry);
+		return run.occurrences.find((o) => o.stepId === stepId)!.basis.movedDays;
+	}
+
+	/** Every row a layout can write, with the transaction that last wrote it. */
+	async function written() {
+		const rows = [];
+		for (const table of [occurrence, occurrenceLine, task]) {
+			rows.push(await t.db.execute(sql`select xmin::text, * from ${table} order by id`));
+		}
+		return rows;
+	}
+
+	async function expectSettled(programId: string) {
+		const before = await written();
+		await layOutProgram(t.ctx(), programId, {}, registry);
+		expect(await written()).toEqual(before);
+	}
+
+	/** For a change that no service makes yet, or that the services refuse. */
+	async function changedInTheTable(programId: string, change: () => Promise<unknown>) {
+		const before = await getProgram(t.ctx(), programId);
+		await change();
+		await afterProgramChanged(t.ctx(), programId, before, registry);
+	}
+
+	type Moved = Awaited<ReturnType<typeof movedStep>>;
+
+	it.each<[string, (m: Moved) => Promise<unknown>]>([
+		[
+			'a step has new notes',
+			({ second }) => updateStep(t.ctx(), second.id, { notes: 'Go slowly.' }, registry)
+		],
+		[
+			'a step has a new title',
+			({ first }) => updateStep(t.ctx(), first.id, { title: 'Start' }, registry)
+		],
+		[
+			'a step is sent the trigger it has',
+			({ first, second, named }) =>
+				updateStep(t.ctx(), second.id, { trigger: after(first.id, named.id) }, registry)
+		],
+		[
+			'an item has a new payload',
+			({ own }) =>
+				updateItem(t.ctx(), own.id, { payload: { label: 'more', subjects: ['front'] } }, registry)
+		],
+		['an item is added', ({ second }) => item(second.id, 'another')],
+		[
+			'an item that no trigger names is removed',
+			({ unnamed }) => deleteItem(t.ctx(), unnamed.id, registry)
+		],
+		[
+			'the program has a new name',
+			({ p }) =>
+				changedInTheTable(p.id, () =>
+					t.db.update(program).set({ name: 'Grass' }).where(eq(program.id, p.id))
+				)
+		]
+	])('is kept when %s', async (_, change) => {
+		const moved = await movedStep();
+		const { p, second } = moved;
+		const before = await movedDays(p.id, second.id);
+
+		await change(moved);
+
+		expect(await movedDays(p.id, second.id)).toBe(before);
+		await expectSettled(p.id);
+	});
+
+	it.each<[string, (m: Moved) => Promise<unknown>]>([
+		[
+			'a trigger changes',
+			({ first, second, named }) =>
+				updateStep(
+					t.ctx(),
+					second.id,
+					{ trigger: { ...after(first.id, named.id), maxDays: 21 } as Trigger },
+					registry
+				)
+		],
+		['a step is added', ({ p }) => step(p.id, 'Third', date('06-01'))],
+		[
+			'an item a trigger names is removed',
+			({ p, named }) =>
+				changedInTheTable(p.id, () =>
+					t.db
+						.update(programItem)
+						.set({ removedAt: t.ctx().now })
+						.where(eq(programItem.id, named.id))
+				)
+		]
+	])('starts over when %s', async (_, change) => {
+		const moved = await movedStep();
+		const { p, second } = moved;
+
+		await change(moved);
+
+		expect(await movedDays(p.id, second.id)).toBe(0);
+		await expectSettled(p.id);
+	});
+
+	it.each<[string, (thirdId: string) => Promise<unknown>]>([
+		['the steps change order', (id) => updateStep(t.ctx(), id, { position: 1 }, registry)],
+		['a step is removed', (id) => deleteStep(t.ctx(), id, registry)]
+	])('starts over when %s', async (_, change) => {
+		const { p, second } = await movedStep();
+		const third = await step(p.id, 'Third', date('06-01'));
+		// Adding it started over, so the second step is moved again before the change.
+		await t.db
+			.update(occurrenceLine)
+			.set({ doneOn: '2027-03-08' })
+			.where(eq(occurrenceLine.state, 'done'));
+		await layOutProgram(t.ctx(), p.id, {}, registry);
+		expect(await movedDays(p.id, second.id)).not.toBe(0);
+
+		await change(third.id);
+
+		expect(await movedDays(p.id, second.id)).toBe(0);
+		await expectSettled(p.id);
 	});
 });

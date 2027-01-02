@@ -166,10 +166,31 @@ export async function ensureSeason(
 	await ensureRuns(ctx, year);
 }
 
-/** Brings a program's runs in line with what it now says. An archived one's stay as they are. */
+/**
+ * What the dates of a program's steps are worked out from: which steps there are, in what order,
+ * what sets each one off, and whether an item that one counts from is still there.
+ */
+function datesRestOn({ steps }: Program): string {
+	const items = new Set(steps.flatMap((step) => step.items.map((item) => item.id)));
+	return JSON.stringify(
+		steps.map(({ id, trigger }) => [
+			id,
+			trigger,
+			trigger.kind === 'after' && trigger.itemId !== undefined && items.has(trigger.itemId)
+		])
+	);
+}
+
+/**
+ * Brings a program's runs in line with what it now says. An archived one's stay as they are.
+ * `before` is the program as it was stored before the change, and null for a new one. How far a step
+ * has moved is counted afresh only when the change touches what dates are worked out from, so that
+ * new notes or a new rate do not wipe it.
+ */
 export async function afterProgramChanged(
 	ctx: Ctx,
 	programId: string,
+	before: Program | null,
 	registry: ModuleRegistry = modules,
 	measureRegistry: MeasureRegistry = measures
 ): Promise<void> {
@@ -182,7 +203,9 @@ export async function afterProgramChanged(
 	const year = Number((await yardToday(ctx)).slice(0, 4));
 	await ensureSeason(ctx, year, measureRegistry);
 	await ensureSeason(ctx, year + 1, measureRegistry);
-	await layOutProgram(ctx, programId, { rebase: true }, registry, measureRegistry);
+	const rebase =
+		!before || datesRestOn(before) !== datesRestOn(await storedProgram(ctx, programId));
+	await layOutProgram(ctx, programId, { rebase }, registry, measureRegistry);
 }
 
 export async function createProgram(
@@ -201,7 +224,7 @@ export async function createProgram(
 		await tx
 			.insert(program)
 			.values({ id, module, name, subjectType, subjectId, createdAt: ctx.now });
-		await afterProgramChanged(inTx, id, registry);
+		await afterProgramChanged(inTx, id, null, registry);
 		return getProgram(inTx, id);
 	});
 }
@@ -224,8 +247,9 @@ function changing<T>(
 			.from(program)
 			.where(eq(program.id, programId))
 			.for('no key update');
-		const result = await change(inTx, await storedProgram(inTx, programId));
-		await afterProgramChanged(inTx, programId, registry);
+		const current = await storedProgram(inTx, programId);
+		const result = await change(inTx, current);
+		await afterProgramChanged(inTx, programId, current, registry);
 		return result;
 	});
 }
