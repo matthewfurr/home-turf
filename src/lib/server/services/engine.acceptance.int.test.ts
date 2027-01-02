@@ -317,6 +317,12 @@ it('walks a program through a year', async () => {
 	]);
 	// Next year's run is not set off by this year's weather.
 	expect((await tasksOf('2027-06-10', 2028)).filter(isWatering)).toEqual([]);
+	// One more dry day leaves it as it was, so it is the rain that takes it away and not the next day.
+	await rain('2027-06-10', '2027-06-10', 0);
+	await layOutAll(at('2027-06-11'));
+	expect((await tasksOf('2027-06-11')).filter(isWatering)).toMatchObject([
+		{ status: 'todo', dueStart: '2027-06-10', dueEnd: '2027-06-14' }
+	]);
 	await rain('2027-06-10', '2027-06-10', 10);
 	await layOutAll(at('2027-06-11'));
 	expect((await tasksOf('2027-06-11')).filter(isWatering)).toEqual([]);
