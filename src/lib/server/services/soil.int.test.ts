@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '../../dates';
 import { rainReading, soilReading } from '../db/schema';
@@ -85,6 +86,8 @@ describe('soil temperature', () => {
 		const night = new Date('2027-03-15T02:00:00Z');
 		const got = await refreshWeather(t.ctx(undefined, night), weatherStub());
 		expect(got?.soilForecast[0].date).toBe('2027-03-14');
+		expect(await t.db.$count(soilReading, eq(soilReading.fetchedAt, night))).toBe(7);
+		expect(await t.db.$count(rainReading, eq(rainReading.fetchedAt, night))).toBe(7);
 	});
 
 	it('asks for 92 days the first time and 7 after that', async () => {
